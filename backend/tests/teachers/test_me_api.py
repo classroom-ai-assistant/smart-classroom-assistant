@@ -129,3 +129,23 @@ def test_all_me_endpoints_require_a_token(client):
     assert client.patch("/api/v1/me", json={"display_name": "x"}).status_code == 401
     assert client.patch("/api/v1/me/settings", json={"voice_volume": 50}).status_code == 401
     assert client.put("/api/v1/me/kids-mode-pin", json={"pin": "1234"}).status_code == 401
+
+
+# ------------------------------------------------------------- PIN change needs the password (AUTH-09)
+def _headers(make_token, teacher_id, **extra):
+    return {"Authorization": f"Bearer {make_token(teacher_id, **extra)}"}
+
+
+def test_changing_pin_needs_recent_password(client, auth_headers, make_token, teacher_id):
+    import time as _t
+
+    assert client.put("/api/v1/me/kids-mode-pin", headers=auth_headers, json={"pin": "1111"}).status_code == 200  # first PIN: no check
+    r = client.put("/api/v1/me/kids-mode-pin", headers=auth_headers, json={"pin": "2222"})
+    assert r.status_code == 403 and r.json()["error"]["code"] == "reauth_required"
+    old = _headers(make_token, teacher_id, amr=[{"method": "password", "timestamp": int(_t.time()) - 600}])
+    assert client.put("/api/v1/me/kids-mode-pin", headers=old, json={"pin": "2222"}).status_code == 403
+    other = _headers(make_token, teacher_id, amr=[{"method": "oauth", "timestamp": int(_t.time())}])
+    assert client.put("/api/v1/me/kids-mode-pin", headers=other, json={"pin": "2222"}).status_code == 403
+    for method in ("password", "recovery"):
+        fresh = _headers(make_token, teacher_id, amr=[{"method": "otp", "timestamp": 1}, {"method": method, "timestamp": int(_t.time()) - 30}])
+        assert client.put("/api/v1/me/kids-mode-pin", headers=fresh, json={"pin": "2222"}).status_code == 200

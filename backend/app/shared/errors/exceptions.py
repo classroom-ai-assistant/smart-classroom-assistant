@@ -84,3 +84,11 @@ class TooManyAttemptsError(AppError):
     status_code = 429
     code = "too_many_attempts"
     message = "محاولات كثيرة، انتظري خمس دقائق ثم حاولي مرة أخرى"
+
+
+class ReauthRequiredError(AppError):
+    """Not 401: the session is valid, she only needs to type her password again."""
+
+    status_code = 403
+    code = "reauth_required"
+    message = "اكتبي كلمة مرور حسابك للتأكيد"

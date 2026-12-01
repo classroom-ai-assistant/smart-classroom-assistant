@@ -32,6 +32,22 @@ KeyResolver = Callable[[str], Any]
 class CurrentTeacher:
     id: UUID
     email: str | None
+    # When she last proved she owns the account (password, or the reset /
+    # sign-in code from her email), from Supabase's `amr` claim. Token
+    # refreshes keep this time, so it really means "entered the password".
+    password_at: int | None = None
+
+
+PROOF_METHODS = {"password", "recovery", "otp"}
+
+
+def _password_at(claims: dict[str, Any]) -> int | None:
+    times = [
+        int(m["timestamp"])
+        for m in claims.get("amr") or []
+        if isinstance(m, dict) and m.get("method") in PROOF_METHODS and isinstance(m.get("timestamp"), int | float)
+    ]
+    return max(times) if times else None
 
 
 class TokenVerifier:
@@ -67,7 +83,7 @@ class TokenVerifier:
         except ValueError as exc:
             raise AuthenticationError() from exc
 
-        return CurrentTeacher(id=teacher_id, email=claims.get("email"))
+        return CurrentTeacher(id=teacher_id, email=claims.get("email"), password_at=_password_at(claims))
 
 
 def build_jwks_resolver(jwks_url: str) -> KeyResolver:
