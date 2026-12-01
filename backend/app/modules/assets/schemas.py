@@ -40,7 +40,7 @@ class AssetRegister(BaseModel):
     width: int | None = Field(default=None, gt=0, le=20000)
     height: int | None = Field(default=None, gt=0, le=20000)
     # Set when the picture came from the free image search: credit its author.
-    source: Literal["upload", "library"] = "upload"
+    source: Literal["upload", "library", "ai"] = "upload"
     attribution: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] | None = None
 
 

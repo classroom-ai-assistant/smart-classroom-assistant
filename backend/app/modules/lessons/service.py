@@ -4,7 +4,8 @@ from uuid import UUID
 
 from app.modules.lessons.repository import LessonRepository
 from app.modules.lessons.schemas import LessonCreate, LessonDetail, LessonList, LessonSummary, LessonUpdate
-from app.shared.errors.exceptions import NotFoundError
+from app.modules.assets.repository import missing_assets
+from app.shared.errors.exceptions import NotFoundError, ValidationFailedError
 
 LESSON_NOT_FOUND = "الدرس غير موجود"
 
@@ -31,6 +32,12 @@ class LessonService:
         values = {name: getattr(data, name) for name in data.model_fields_set}
         if "age_group" in values:
             values["age_group"] = values["age_group"].value
+        if values.get("cover_asset_id") is not None and await missing_assets(
+            self._repo.db, {values["cover_asset_id"]: "image"}
+        ):
+            raise ValidationFailedError(
+                "صورة الغلاف غير موجودة في ملفاتك", details=[{"field": "cover_asset_id", "type": "not_found"}]
+            )
         if not await self._repo.update(lesson_id, values):
             raise NotFoundError(LESSON_NOT_FOUND)
         return await self.get(lesson_id)

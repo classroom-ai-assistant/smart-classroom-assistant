@@ -35,12 +35,14 @@ class LessonUpdate(BaseModel):
     title: LessonTitle | None = None
     topic: LessonTopic | None = None
     age_group: AgeGroup | None = None
+    # One of the teacher's image files; null removes the cover.
+    cover_asset_id: UUID | None = None
 
     @model_validator(mode="after")
     def _non_empty(self) -> "LessonUpdate":
         if not self.model_fields_set:
             raise ValueError("no fields to update")
-        for name in self.model_fields_set:
+        for name in self.model_fields_set - {"cover_asset_id"}:
             if getattr(self, name) is None:
                 raise ValueError(f"{name} cannot be null")
         return self
@@ -55,6 +57,10 @@ class LessonSummary(BaseModel):
     activity_count: int
     slide_count: int = 0
     copied_from_lesson_id: UUID | None
+    # Cover picture: the file id and its path in the private bucket (the app
+    # makes a signed URL). None -> show the first slide as the cover.
+    cover_asset_id: UUID | None = None
+    cover_path: str | None = None
     created_at: datetime
     updated_at: datetime
 
