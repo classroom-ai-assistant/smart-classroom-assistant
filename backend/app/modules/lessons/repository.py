@@ -11,13 +11,14 @@ from app.modules.slides.repository import SLIDES_SQL
 
 _SUMMARY_COLUMNS = """
     l.id, l.title, l.topic, l.age_group::text as age_group, l.status,
-    l.copied_from_lesson_id, l.created_at, l.updated_at,
+    l.copied_from_lesson_id, l.created_at, l.updated_at, l.cover_asset_id,
+    (select a.storage_path from public.assets a where a.id = l.cover_asset_id) as cover_path,
     (select count(*) from public.activities a
       where a.lesson_id = l.id and a.order_index is not null)::int as activity_count,
     (select count(*) from public.slides s where s.lesson_id = l.id)::int as slide_count
 """
 
-UPDATABLE_LESSON_COLUMNS = frozenset({"title", "topic", "age_group"})
+UPDATABLE_LESSON_COLUMNS = frozenset({"title", "topic", "age_group", "cover_asset_id"})
 COPY_PREFIX = "نسخة من "
 
 
@@ -29,6 +30,10 @@ class LessonRepository:
     def __init__(self, db: TeacherDatabase) -> None:
         self._db = db
         self._teacher_id = db.teacher.id
+
+    @property
+    def db(self) -> TeacherDatabase:
+        return self._db
 
     async def list(self, search: str | None, limit: int, offset: int) -> tuple[list[dict[str, Any]], int]:
         pattern = f"%{escape_like(search)}%" if search else None
@@ -116,20 +121,21 @@ class LessonRepository:
         The source lesson is not modified (ACC-04)."""
         async with self._db.transaction() as conn:
             source = await conn.fetchrow(
-                "select title, topic, age_group from public.lessons where id = $1 and teacher_id = $2",
+                "select title, topic, age_group, cover_asset_id from public.lessons where id = $1 and teacher_id = $2",
                 lesson_id,
                 self._teacher_id,
             )
             if source is None:
                 return None
             new_id = await conn.fetchval(
-                "insert into public.lessons (teacher_id, title, topic, age_group, copied_from_lesson_id) "
-                "values ($1, $2, $3, $4, $5) returning id",
+                "insert into public.lessons (teacher_id, title, topic, age_group, copied_from_lesson_id, cover_asset_id) "
+                "values ($1, $2, $3, $4, $5, $6) returning id",
                 self._teacher_id,
                 (COPY_PREFIX + source["title"])[:150],
                 source["topic"],
                 source["age_group"],
                 lesson_id,
+                source["cover_asset_id"],
             )
             await conn.execute(
                 """

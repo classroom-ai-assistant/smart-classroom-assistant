@@ -58,6 +58,10 @@ class Settings(BaseSettings):
     openai_realtime_model: str = "gpt-realtime-2.1-mini"
     openai_realtime_voice: str = "marin"
     live_sessions_per_hour: int = Field(default=20, ge=1)
+    # AI lesson covers (OpenAI images, same key). "low" keeps each picture cheap.
+    openai_image_model: str = "gpt-image-2.6-flare"
+    openai_image_quality: Literal["low", "medium", "high"] = "low"
+    covers_per_hour: int = Field(default=10, ge=1)
 
     @field_validator("cors_origins", mode="before")
     @classmethod
