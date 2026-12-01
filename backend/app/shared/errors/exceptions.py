@@ -78,3 +78,9 @@ class AiBusyError(AppError):
     status_code = 503
     code = "ai_busy"
     message = "خدمة الذكاء عليها ضغط الحين، حاولي بعد دقيقة"
+
+
+class TooManyAttemptsError(AppError):
+    status_code = 429
+    code = "too_many_attempts"
+    message = "محاولات كثيرة، انتظري خمس دقائق ثم حاولي مرة أخرى"

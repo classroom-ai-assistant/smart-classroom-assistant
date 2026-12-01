@@ -32,6 +32,8 @@ from app.modules.listening.ask import router as ask_router
 from app.modules.listening.live import LiveConfig
 from app.modules.listening.live import router as live_router
 from app.modules.listening.router import router as listening_router
+from app.modules.sessions.router import PinGuard
+from app.modules.sessions.router import router as sessions_router
 from app.modules.slides.router import router as slides_router
 from app.modules.speech.client import GeminiSpeechClient
 from app.modules.speech.router import router as speech_router
@@ -111,6 +113,7 @@ def create_app(settings: Settings | None = None, *, connect_db: bool = True) -> 
     app.state.live_config = None  # set at startup with OPENAI_API_KEY; tests may inject one
     app.state.live_http = None
     app.state.live_limiter = AiRateLimiter(settings.live_sessions_per_hour)
+    app.state.pin_guard = PinGuard()
     app.state.image_search = None  # set at startup with PIXABAY_API_KEY; tests may inject a fake
     app.state.image_limiter = AiRateLimiter(settings.image_requests_per_hour)
     app.state.token_verifier = TokenVerifier(
@@ -143,6 +146,7 @@ def create_app(settings: Settings | None = None, *, connect_db: bool = True) -> 
     app.include_router(listening_router)
     app.include_router(ask_router)
     app.include_router(live_router)
+    app.include_router(sessions_router)
     app.include_router(slides_router)
     app.include_router(stickers_router)
     app.include_router(images_router)
