@@ -1,6 +1,7 @@
 """Business logic for the teacher's own account (FR-001 to FR-004, FR-044,
 FR-086, FR-087, AUTH-09)."""
 
+import time
 from datetime import UTC, datetime
 from typing import Any
 
@@ -10,8 +11,9 @@ from app.core.security import CurrentTeacher
 from app.modules.teachers.pin import hash_pin
 from app.modules.teachers.repository import TeacherRepositoryProtocol
 from app.modules.teachers.schemas import KidsModePinSet, ProfileOut, ProfileUpdate, SettingsOut, SettingsUpdate
-from app.shared.errors.exceptions import NotFoundError
+from app.shared.errors.exceptions import NotFoundError, ReauthRequiredError
 
+PIN_REAUTH_SECONDS = 300
 _PROFILE_MISSING = "لم يُعثر على ملف المعلمة. سجّلي الخروج ثم الدخول مرة أخرى"
 
 
@@ -64,6 +66,14 @@ class TeacherService:
         return await self.get_profile()
 
     async def set_kids_mode_pin(self, data: KidsModePinSet) -> ProfileOut:
+        # Changing an existing PIN needs her password within the last few
+        # minutes (AUTH-09), so nobody at an unlocked device can replace it
+        # and it is also the way back if she forgets the PIN.
+        current = await self.get_profile()
+        if current.settings.has_kids_mode_pin:
+            proof = self._teacher.password_at
+            if proof is None or time.time() - proof > PIN_REAUTH_SECONDS:
+                raise ReauthRequiredError()
         # scrypt is deliberately slow; keep it off the event loop.
         pin_hash = await run_in_threadpool(hash_pin, data.pin)
         if not await self._repo.update_settings(self._teacher.id, {"kids_mode_pin_hash": pin_hash}):
