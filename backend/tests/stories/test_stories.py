@@ -209,3 +209,36 @@ def test_generate_story_and_closing_questions(db_client, teacher):
     assert r.status_code == 200 and r.json()["closing_questions"][0]["question"] == "لو كنت مكان الأرنب؟"
     assert "كان يا ما كان أرنب صغير" in ai.prompts[1] and "[وقفة]" not in ai.prompts[1]
     assert db_client.post(f"/api/v1/stories/{uuid4()}/closing-questions/suggest", headers=h).status_code == 404
+
+
+@pytest.mark.integration
+@requires_db
+def test_story_live_session(db_client, teacher, make_teacher, make_token):
+    import json as _json
+
+    import httpx
+
+    from app.modules.listening.live import LiveConfig
+
+    h = teacher["headers"]
+    s = db_client.post("/api/v1/stories", headers=h, json={"title": "الأرنب الصادق", "moral": "الصدق", "kind": "animated",
+                                                           "closing_questions": [{"question": "وش تعلمنا؟"}]}).json()
+    sc = db_client.post(f"/api/v1/stories/{s['id']}/scenes", headers=h, json=SCENE).json()
+    url = f"/api/v1/stories/{s['id']}/live-session"
+    assert db_client.post(url, headers=h).status_code == 503  # no key
+    seen = []
+
+    def handler(r):
+        seen.append(_json.loads(r.content))
+        return httpx.Response(200, json={"value": "ek_story", "expires_at": 1890000000})
+
+    db_client.app.state.live_config = LiveConfig(api_key="k", model="gpt-realtime-2.1-mini", voice="marin")
+    db_client.app.state.live_http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    r = db_client.post(f"{url}?scene_id={sc['id']}", headers=h)
+    assert r.status_code == 200 and r.json()["client_secret"] == "ek_story"
+    ins = seen[0]["session"]["instructions"]
+    assert "الأرنب الصادق" in ins and "قيمتها: الصدق" in ins and "▶ مشهد 1" in ins and "[وقفة] أحسنتم" not in ins
+    assert "وش تعلمنا؟" in ins and "يلا نكمل حكايتنا" in ins and "لا تسأل أي طفل عن اسمه" in ins
+    assert db_client.post(f"{url}?scene_id={uuid4()}", headers=h).status_code == 404
+    o = {"Authorization": f"Bearer {make_token(make_teacher('أ. هند'))}"}
+    assert db_client.post(url, headers=o).status_code == 404
