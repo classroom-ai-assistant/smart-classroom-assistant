@@ -1,6 +1,9 @@
 """POST /api/v1/speech: read lesson text aloud in the robot's voice (PoC)."""
 
+import hashlib
+from collections import OrderedDict
 from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, StringConstraints
@@ -34,6 +37,46 @@ def get_speech_limiter(request: Request) -> AiRateLimiter:
     return request.app.state.speech_limiter
 
 
+class SpeechCache:
+    """Recently spoken clips in memory, per teacher, so replaying a lesson or
+    a story does not call the TTS model (or count against the hourly limit)
+    again. Lesson/story text only, never anything from children."""
+
+    def __init__(self, max_bytes: int = 40 * 1024 * 1024) -> None:
+        self._items: OrderedDict[str, bytes] = OrderedDict()
+        self._bytes = 0
+        self._max = max_bytes
+
+    @staticmethod
+    def key(teacher_id: UUID, voice: str, text: str) -> str:
+        return hashlib.sha256(f"{teacher_id}|{voice}|{text}".encode()).hexdigest()
+
+    def get(self, key: str) -> bytes | None:
+        audio = self._items.get(key)
+        if audio is not None:
+            self._items.move_to_end(key)
+        return audio
+
+    def put(self, key: str, audio: bytes) -> None:
+        if len(audio) > self._max // 4:
+            return
+        old = self._items.pop(key, None)
+        if old is not None:
+            self._bytes -= len(old)
+        self._items[key] = audio
+        self._bytes += len(audio)
+        while self._bytes > self._max and self._items:
+            _, dropped = self._items.popitem(last=False)
+            self._bytes -= len(dropped)
+
+
+def get_speech_cache(request: Request) -> SpeechCache:
+    cache = getattr(request.app.state, "speech_cache", None)
+    if cache is None:
+        cache = request.app.state.speech_cache = SpeechCache()
+    return cache
+
+
 @router.post(
     "",
     response_class=Response,
@@ -45,9 +88,14 @@ async def speak(
     teacher: CurrentTeacher = Depends(get_current_teacher),
     client: SpeechClient = Depends(get_speech_client),
     limiter: AiRateLimiter = Depends(get_speech_limiter),
+    cache: SpeechCache = Depends(get_speech_cache),
 ) -> Response:
-    limiter.check(teacher.id)
     # The robot's stop marker is for the player, never read aloud.
     text = " ".join(data.text.replace(PAUSE, "، ").split()).strip(" ،") or "،"
-    audio = await client.synthesize(text, data.voice)
+    key = SpeechCache.key(teacher.id, data.voice, text)
+    audio = cache.get(key)
+    if audio is None:
+        limiter.check(teacher.id)  # only new clips count against the hourly limit
+        audio = await client.synthesize(text, data.voice)
+        cache.put(key, audio)
     return Response(content=audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
