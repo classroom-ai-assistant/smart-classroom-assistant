@@ -68,17 +68,18 @@ def create_app(settings: Settings | None = None, *, connect_db: bool = True) -> 
         tts_http = None
         if getattr(app.state, "speech_client", None) is None:
             voices: list = []
+            # OpenAI first (paid); Gemini only as a backup.
+            if settings.openai_api_key is not None:
+                tts_http = httpx.AsyncClient(timeout=40)
+                voices.append(("openai", OpenAiSpeechClient(
+                    settings.openai_api_key.get_secret_value(), settings.openai_tts_model, settings.openai_tts_voice, tts_http
+                )))
             if ai_http is not None:
                 voices.append(("gemini", GeminiSpeechClient(
                     settings.gemini_api_key.get_secret_value(),
                     settings.gemini_tts_model,
                     ai_http,
                     fallback_model=settings.gemini_tts_fallback_model or None,
-                )))
-            if settings.openai_api_key is not None:
-                tts_http = httpx.AsyncClient(timeout=40)
-                voices.append(("openai", OpenAiSpeechClient(
-                    settings.openai_api_key.get_secret_value(), settings.openai_tts_model, settings.openai_tts_voice, tts_http
                 )))
             if voices:
                 app.state.speech_client = FallbackSpeechClient(voices)
