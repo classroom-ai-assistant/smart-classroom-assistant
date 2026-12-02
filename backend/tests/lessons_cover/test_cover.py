@@ -122,3 +122,16 @@ def test_cover_generate_endpoint(db_client, teacher, make_teacher, make_token):
     o = {"Authorization": f"Bearer {make_token(make_teacher('أ. هند'))}"}
     assert db_client.post(url, headers=o).status_code == 404
     assert db_client.post(url, headers=h, json={"notes": "x" * 201}).status_code == 422
+
+
+def test_draft_cover_before_lesson_exists(client, auth_headers):
+    url = "/api/v1/covers/generate"
+    assert client.post(url, headers=auth_headers, json={"title": "الألوان"}).status_code == 503
+    gen = FakeGen()
+    client.app.state.image_generator = gen
+    r = client.post(url, headers=auth_headers, json={"title": "الألوان", "age_group": "age_5_6", "notes": "قوس قزح"})
+    assert r.status_code == 200 and r.headers["content-type"] == "image/webp"
+    assert "<<<الألوان>>>" in gen.prompts[0] and "aged 5-6" in gen.prompts[0] and "<<<قوس قزح>>>" in gen.prompts[0]
+    assert client.post(url, headers=auth_headers, json={"title": ""}).status_code == 422
+    assert client.post(url, headers=auth_headers, json={"title": "x", "age_group": "teen"}).status_code == 422
+    assert client.post(url, json={"title": "x"}).status_code == 401
