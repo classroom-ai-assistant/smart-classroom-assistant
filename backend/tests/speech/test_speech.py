@@ -121,4 +121,23 @@ def test_without_key_is_503(client, auth_headers):
 def test_rate_limited(client, app, auth_headers, speech):
     app.state.speech_limiter = AiRateLimiter(limit=1)
     assert client.post("/api/v1/speech", headers=auth_headers, json={"text": "مرحبا"}).status_code == 200
-    assert client.post("/api/v1/speech", headers=auth_headers, json={"text": "مرحبا"}).status_code == 429
+    # the same clip again comes from the cache and does not count
+    assert client.post("/api/v1/speech", headers=auth_headers, json={"text": "مرحبا"}).status_code == 200
+    assert client.post("/api/v1/speech", headers=auth_headers, json={"text": "أهلاً"}).status_code == 429
+
+
+def test_cache_is_per_teacher_and_voice_and_bounded():
+    from uuid import uuid4
+
+    from app.modules.speech.router import SpeechCache
+
+    c = SpeechCache(max_bytes=100)
+    a, b = uuid4(), uuid4()
+    c.put(SpeechCache.key(a, "Puck", "x"), b"1" * 20)
+    assert c.get(SpeechCache.key(a, "Puck", "x")) == b"1" * 20
+    assert c.get(SpeechCache.key(b, "Puck", "x")) is None and c.get(SpeechCache.key(a, "Kore", "x")) is None
+    c.put("big", b"2" * 26)  # over a quarter of the budget: not cached
+    assert c.get("big") is None
+    for i in range(10):
+        c.put(f"k{i}", b"3" * 20)
+    assert c.get(SpeechCache.key(a, "Puck", "x")) is None and c.get("k9") is not None

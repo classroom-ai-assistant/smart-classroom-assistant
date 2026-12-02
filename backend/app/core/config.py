@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     # Robot voice (TTS PoC); uses the same GEMINI_API_KEY.
     gemini_tts_model: str = "gemini-3.8-flash-tts"
     gemini_tts_fallback_model: str | None = "gemini-3.8-flash-lite-tts"
-    speech_requests_per_hour: int = Field(default=60, ge=1)
+    speech_requests_per_hour: int = Field(default=400, ge=1)  # a story = many short clips
 
     # Free photo search (Pixabay, safe search always on). Optional key.
     pixabay_api_key: SecretStr | None = None
