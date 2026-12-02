@@ -1,0 +1,181 @@
+"""Stories (الحكايات), approved 2026-12-02. Shapes mirror the DB CHECKs."""
+
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+from app.modules.pages.layout import Layout
+
+AgeGroup = Literal["age_3_4", "age_4_5", "age_5_6", "mixed_3_6"]
+Kind = Literal["animated", "video"]
+Effect = Literal["none", "rain", "snow", "stars", "leaves", "bubbles", "hearts", "sparkles"]
+EFFECTS = ("none", "rain", "snow", "stars", "leaves", "bubbles", "hearts", "sparkles")
+InteractionKind = Literal["question", "chant", "action"]
+
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
+Moral = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+Prompt = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+Answer = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+Hint = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
+Narration = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
+
+MAX_SCENES = 30
+MAX_CUES = 40
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Interaction(_Strict):
+    """At the end of a scene: a question, «قولوا معي», or a movement («صفّقوا»)."""
+
+    kind: InteractionKind
+    prompt: Prompt
+    expected_answers: list[Answer] = Field(default_factory=list, max_length=10)
+    hint: Hint | None = None
+
+
+class ClosingQuestion(_Strict):
+    """«وش تعلمنا؟» — asked after the story ends."""
+
+    question: Prompt
+    expected_answers: list[Answer] = Field(default_factory=list, max_length=10)
+    hint: Hint | None = None
+
+
+ClosingQuestions = Annotated[list[ClosingQuestion], Field(max_length=5)]
+
+
+class StoryCreate(_Strict):
+    title: Title
+    moral: Moral | None = None
+    age_group: AgeGroup = "mixed_3_6"
+    kind: Kind
+    origin: Literal["manual", "ai"] = "manual"
+    closing_questions: ClosingQuestions = Field(default_factory=list)
+
+
+class StoryUpdate(_Strict):
+    title: Title | None = None
+    moral: Moral | None = None
+    age_group: AgeGroup | None = None
+    video_asset_id: UUID | None = None
+    cover_asset_id: UUID | None = None
+    closing_questions: ClosingQuestions | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> "StoryUpdate":
+        if not self.model_fields_set:
+            raise ValueError("no fields to update")
+        for name in self.model_fields_set & {"title", "age_group", "closing_questions"}:
+            if getattr(self, name) is None:
+                raise ValueError(f"{name} cannot be null")
+        return self
+
+
+class SceneCreate(_Strict):
+    layout: Layout = Field(default_factory=Layout)
+    narration: Narration | None = None
+    effect: Effect = "none"
+    interaction: Interaction | None = None
+    position: int | None = Field(default=None, ge=0)
+
+
+class SceneUpdate(_Strict):
+    layout: Layout | None = None
+    narration: Narration | None = None
+    effect: Effect | None = None
+    interaction: Interaction | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> "SceneUpdate":
+        if not self.model_fields_set:
+            raise ValueError("no fields to update")
+        for name in self.model_fields_set & {"layout", "effect"}:
+            if getattr(self, name) is None:
+                raise ValueError(f"{name} cannot be null")
+        return self
+
+
+class SceneOrder(_Strict):
+    scene_ids: list[UUID] = Field(min_length=1, max_length=MAX_SCENES)
+
+
+class CueCreate(_Strict):
+    at_seconds: float = Field(ge=0, le=36000)
+    kind: InteractionKind
+    prompt: Prompt
+    expected_answers: list[Answer] = Field(default_factory=list, max_length=10)
+    hint: Hint | None = None
+
+
+class CueUpdate(_Strict):
+    at_seconds: float | None = Field(default=None, ge=0, le=36000)
+    kind: InteractionKind | None = None
+    prompt: Prompt | None = None
+    expected_answers: list[Answer] | None = Field(default=None, max_length=10)
+    hint: Hint | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> "CueUpdate":
+        if not self.model_fields_set:
+            raise ValueError("no fields to update")
+        for name in self.model_fields_set - {"hint"}:
+            if getattr(self, name) is None:
+                raise ValueError(f"{name} cannot be null")
+        return self
+
+
+class SceneOut(BaseModel):
+    id: UUID
+    story_id: UUID
+    order_index: int
+    layout: dict
+    narration: str | None
+    effect: str
+    interaction: dict | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class CueOut(BaseModel):
+    id: UUID
+    story_id: UUID
+    at_seconds: float
+    kind: str
+    prompt: str
+    expected_answers: list[str]
+    hint: str | None
+
+
+class StorySummary(BaseModel):
+    id: UUID
+    title: str
+    moral: str | None
+    age_group: AgeGroup
+    kind: Kind
+    approval_status: Literal["proposed", "approved", "rejected"]
+    origin: Literal["manual", "ai"]
+    approved_at: datetime | None
+    cover_asset_id: UUID | None
+    cover_path: str | None
+    video_asset_id: UUID | None
+    video_path: str | None
+    scene_count: int
+    cue_count: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class StoryDetail(StorySummary):
+    closing_questions: list[dict]
+    scenes: list[SceneOut] = []
+    cues: list[CueOut] = []
+
+
+class StoryList(BaseModel):
+    items: list[StorySummary]
+    total: int
