@@ -141,3 +141,58 @@ def test_cache_is_per_teacher_and_voice_and_bounded():
     for i in range(10):
         c.put(f"k{i}", b"3" * 20)
     assert c.get(SpeechCache.key(a, "Puck", "x")) is None and c.get("k9") is not None
+
+
+# ------------------------------------------------------------- quota fallback
+def test_gemini_429_tries_the_lite_model_then_reports_limit():
+    import asyncio
+
+    import httpx
+
+    from app.modules.speech.client import GeminiSpeechClient
+    from app.shared.errors.exceptions import AiRateLimitedError
+
+    calls = []
+
+    def handler(r):
+        calls.append(str(r.url))
+        return httpx.Response(429, json={"error": {"status": "RESOURCE_EXHAUSTED"}})
+
+    c = GeminiSpeechClient("k", "tts-main", httpx.AsyncClient(transport=httpx.MockTransport(handler)), fallback_model="tts-lite")
+    import pytest as _pytest
+
+    with _pytest.raises(AiRateLimitedError):
+        asyncio.run(c.synthesize("مرحبا", "Puck"))
+    assert len(calls) == 2 and "tts-lite" in calls[1]
+
+
+def test_fallback_chain_uses_openai_and_rests_the_exhausted_provider():
+    import asyncio
+
+    import httpx
+
+    from app.modules.speech.client import FallbackSpeechClient, OpenAiSpeechClient
+    from app.shared.errors.exceptions import AiRateLimitedError
+
+    class Exhausted:
+        calls = 0
+
+        async def synthesize(self, text, voice):
+            Exhausted.calls += 1
+            raise AiRateLimitedError()
+
+    seen = []
+
+    def handler(r):
+        import json as _j
+
+        seen.append(_j.loads(r.content))
+        return httpx.Response(200, content=b"RIFF....WAVE")
+
+    openai = OpenAiSpeechClient("sk", "gpt-4o-mini-tts", "marin", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    chain = FallbackSpeechClient([("gemini", Exhausted()), ("openai", openai)])
+    assert asyncio.run(chain.synthesize("كان يا ما كان", "Puck"))[:4] == b"RIFF"
+    assert asyncio.run(chain.synthesize("أحسنتم", "Puck"))[:4] == b"RIFF"
+    assert Exhausted.calls == 1  # resting after the first 429
+    assert seen[0]["model"] == "gpt-4o-mini-tts" and seen[0]["voice"] == "marin" and seen[0]["response_format"] == "wav"
+    assert seen[0]["input"] == "كان يا ما كان"

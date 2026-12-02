@@ -7,6 +7,7 @@ children is sent. Audio is returned to the browser and never stored.
 import base64
 import io
 import logging
+import time
 import wave
 from typing import Protocol
 
@@ -54,6 +55,7 @@ class GeminiSpeechClient:
                 "speechConfig": {"voiceConfig": {"voice": voice}},
             },
         }
+        limited = False
         for model in self._models:
             try:
                 response = await self._http.post(
@@ -64,10 +66,14 @@ class GeminiSpeechClient:
             except httpx.HTTPError as exc:
                 logger.warning("gemini tts request failed model=%s: %s", model, type(exc).__name__)
                 continue
-            if response.status_code in _TRANSIENT:
+            if response.status_code in _TRANSIENT or response.status_code == 429:
+                # Each model has its own quota: a used-up one does not mean the next one is.
                 self._log_error(response, model)
+                limited = limited or response.status_code == 429
                 continue
             return self._read(response, model)
+        if limited:
+            raise AiRateLimitedError("خدمة الصوت وصلت حدّها، حاولي بعد قليل")
         raise AiBusyError()
 
     @staticmethod
@@ -101,3 +107,82 @@ class GeminiSpeechClient:
             logger.warning("gemini tts reply had no audio model=%s", model)
             raise AiFailedError("تعذّر تجهيز الصوت الآن، حاولي مرة أخرى") from exc
         return audio if audio[:4] == b"RIFF" else pcm_to_wav(audio)
+
+
+OPENAI_SPEECH_URL = "https://api.openai.com/v1/audio/speech"
+OPENAI_STYLE = (
+    "Speak Modern Standard Arabic warmly and clearly, slowly enough for kindergarten children, "
+    "with a cheerful, friendly storyteller tone."
+)
+
+
+class OpenAiSpeechClient:
+    """Backup robot voice (OpenAI TTS) when the Gemini voice quota is used up.
+    Its voices differ from Gemini's, so the teacher's chosen voice is mapped to
+    one fixed friendly voice."""
+
+    def __init__(self, api_key: str, model: str, voice: str, http: httpx.AsyncClient) -> None:
+        self._api_key = api_key
+        self._model = model
+        self._voice = voice
+        self._http = http
+
+    async def synthesize(self, text: str, voice: str) -> bytes:
+        body = {
+            "model": self._model,
+            "input": text,
+            "voice": self._voice,
+            "instructions": OPENAI_STYLE,
+            "response_format": "wav",
+        }
+        try:
+            response = await self._http.post(
+                OPENAI_SPEECH_URL, json=body, headers={"Authorization": f"Bearer {self._api_key}"}
+            )
+        except httpx.HTTPError as exc:
+            logger.warning("openai tts request failed: %s", type(exc).__name__)
+            raise AiBusyError() from exc
+        if response.status_code != 200:
+            try:
+                err = response.json().get("error") or {}
+            except ValueError:
+                err = {}
+            logger.warning(
+                "openai tts returned HTTP %s code=%s message=%s",
+                response.status_code, err.get("code"), str(err.get("message", ""))[:200],
+            )
+            if response.status_code == 429:
+                raise AiRateLimitedError("خدمة الصوت وصلت حدّها، حاولي بعد قليل")
+            if response.status_code in _TRANSIENT:
+                raise AiBusyError()
+            raise AiFailedError("تعذّر تجهيز الصوت الآن، حاولي مرة أخرى")
+        audio = response.content
+        if audio[:4] != b"RIFF":
+            raise AiFailedError("تعذّر تجهيز الصوت الآن، حاولي مرة أخرى")
+        return audio
+
+
+class FallbackSpeechClient:
+    """Tries each voice provider in order. A provider that is out of quota is
+    skipped for a while instead of being asked again on every clip."""
+
+    COOLDOWN_SECONDS = 600
+
+    def __init__(self, clients: list[tuple[str, SpeechClient]]) -> None:
+        self._clients = clients
+        self._resting: dict[str, float] = {}
+
+    async def synthesize(self, text: str, voice: str) -> bytes:
+        last: Exception | None = None
+        now = time.monotonic()
+        candidates = [c for c in self._clients if self._resting.get(c[0], 0) <= now] or self._clients
+        for name, client in candidates:
+            try:
+                return await client.synthesize(text, voice)
+            except AiRateLimitedError as exc:
+                self._resting[name] = time.monotonic() + self.COOLDOWN_SECONDS
+                logger.warning("tts provider %s out of quota; using the next one", name)
+                last = exc
+            except AiBusyError as exc:
+                last = exc
+        raise last or AiBusyError()

@@ -58,6 +58,9 @@ class Settings(BaseSettings):
     openai_realtime_model: str = "gpt-realtime-2.1-mini"
     openai_realtime_voice: str = "marin"
     live_sessions_per_hour: int = Field(default=20, ge=1)
+    # Backup robot voice when Gemini's voice quota is used up (same OpenAI key).
+    openai_tts_model: str = "gpt-4o-mini-tts"
+    openai_tts_voice: str = "marin"
     # AI lesson covers (OpenAI images, same key). "low" keeps each picture cheap.
     openai_image_model: str = "gpt-image-2.6-flare"
     openai_image_quality: Literal["low", "medium", "high"] = "low"
