@@ -29,6 +29,7 @@ from app.modules.slides.ai import router as slides_ai_router
 from app.modules.slides.narration import router as narration_router
 from app.modules.listening.client import OpenAiTranscriber
 from app.modules.images.ai_cover import OpenAiImageGenerator
+from app.modules.images.ai_cover import draft_router as draft_cover_router
 from app.modules.images.ai_cover import router as cover_router
 from app.modules.listening.ask import router as ask_router
 from app.modules.listening.live import LiveConfig
@@ -163,6 +164,7 @@ def create_app(settings: Settings | None = None, *, connect_db: bool = True) -> 
     app.include_router(live_router)
     app.include_router(sessions_router)
     app.include_router(cover_router)
+    app.include_router(draft_cover_router)
     app.include_router(slides_router)
     app.include_router(stickers_router)
     app.include_router(images_router)

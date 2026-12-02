@@ -11,13 +11,14 @@ a fixed child-safe style. No text in the picture (models misspell Arabic).
 
 import base64
 import logging
-from typing import Annotated, Protocol
+from typing import Annotated, Literal, Protocol
 from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
+from app.core.security import CurrentTeacher, get_current_teacher
 from app.database.rls_session import TeacherDatabase, get_teacher_database
 from app.modules.ai.deps import AiRateLimiter
 from app.modules.lessons.service import LESSON_NOT_FOUND
@@ -33,6 +34,7 @@ from app.shared.errors.exceptions import (
 logger = logging.getLogger("app.ai")
 
 router = APIRouter(prefix="/api/v1/lessons/{lesson_id}/cover", tags=["lesson cover"])
+draft_router = APIRouter(prefix="/api/v1/covers", tags=["lesson cover"])
 
 API_URL = "https://api.openai.com/v1/images/generations"
 AGES = {"age_3_4": "3-4", "age_4_5": "4-5", "age_5_6": "5-6", "mixed_3_6": "3-6"}
@@ -150,4 +152,36 @@ async def generate_cover(
     limiter.check(db.teacher.id)
     notes = data.notes if data else None
     image = await generator.generate(cover_prompt(lesson["title"], lesson["topic"], lesson["age_group"], notes))
+    return Response(content=image, media_type="image/webp", headers={"Cache-Control": "no-store"})
+
+
+LessonTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
+LessonTopic = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class DraftCoverRequest(BaseModel):
+    """A cover for a lesson that is not created yet (the «درس جديد» dialog)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: LessonTitle
+    topic: LessonTopic | None = None
+    age_group: Literal["age_3_4", "age_4_5", "age_5_6", "mixed_3_6"] = "mixed_3_6"
+    notes: Notes | None = None
+
+
+@draft_router.post(
+    "/generate",
+    response_class=Response,
+    responses={200: {"content": {"image/webp": {}}}},
+    summary="AI draws a cover before the lesson exists (not saved)",
+)
+async def generate_draft_cover(
+    data: DraftCoverRequest,
+    teacher: CurrentTeacher = Depends(get_current_teacher),
+    generator: ImageGenerator = Depends(get_image_generator),
+    limiter: AiRateLimiter = Depends(get_cover_limiter),
+) -> Response:
+    limiter.check(teacher.id)
+    image = await generator.generate(cover_prompt(data.title, data.topic or data.title, data.age_group, data.notes))
     return Response(content=image, media_type="image/webp", headers={"Cache-Control": "no-store"})
