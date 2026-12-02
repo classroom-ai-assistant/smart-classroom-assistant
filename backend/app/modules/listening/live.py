@@ -163,7 +163,13 @@ async def start_live_session(
 ) -> LiveSession:
     lesson, robot, slides, current = await _context(db, lesson_id, slide_id)
     limiter.check(db.teacher.id)
-    instructions = live_instructions(lesson, robot, slides, current)
+    session = await mint_live_session(config, http, live_instructions(lesson, robot, slides, current))
+    logger.info("openai realtime secret ok model=%s slides=%s", config.model, len(slides))
+    return session
+
+
+async def mint_live_session(config: LiveConfig, http: httpx.AsyncClient, instructions: str) -> LiveSession:
+    """Ask OpenAI for a 10-minute client secret carrying these instructions."""
     headers = {"Authorization": f"Bearer {config.api_key}", "Content-Type": "application/json"}
     response = None
     for with_audio_options in (True, False):
@@ -192,7 +198,16 @@ async def start_live_session(
     except (ValueError, KeyError, TypeError) as exc:
         raise AiFailedError("تعذّر فتح المكالمة مع الروبوت الآن") from exc
     voice = (((body.get("session") or {}).get("audio") or {}).get("output") or {}).get("voice") or config.voice
-    logger.info("openai realtime secret ok model=%s slides=%s", config.model, len(slides))
     return LiveSession(
         client_secret=secret, expires_at=expires_at, model=config.model, voice=str(voice), calls_url=CALLS_URL
     )
+
+
+SAFETY_RULES = (
+    "قواعد الأمان (لا تخالفها أبداً):\n"
+    "- لا تسأل أي طفل عن اسمه الكامل أو عمره أو بيته أو أهله أو صوره أو أي معلومة شخصية، ولا تحفظ شيئاً عن أحد.\n"
+    "- لا محتوى مخيف أو عنيف أو غير مناسب للأطفال، والتزم بقيم المجتمع السعودي والثقافة الإسلامية.\n"
+    "- إذا طُلب منك شيء غير مناسب أو خطر فارفض بلطف، وإذا بدا أن طفلاً متضايق أو في خطر فقل له يكلّم معلمته الآن.\n"
+    "- لا تدّعِ أنك إنسان، ولا تتظاهر بأنك المعلمة؛ المعلمة هي المسؤولة في الفصل.\n"
+    f"- لا تنطق أي رموز أو علامات مثل {PAUSE}.\n"
+)

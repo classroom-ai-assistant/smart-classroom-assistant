@@ -37,6 +37,7 @@ from app.modules.listening.live import router as live_router
 from app.modules.listening.router import router as listening_router
 from app.modules.sessions.router import PinGuard
 from app.modules.stories.ai import router as stories_ai_router
+from app.modules.stories.live import router as stories_live_router
 from app.modules.stories.router import router as stories_router
 from app.modules.sessions.router import router as sessions_router
 from app.modules.slides.router import router as slides_router
@@ -169,6 +170,7 @@ def create_app(settings: Settings | None = None, *, connect_db: bool = True) -> 
     app.include_router(draft_cover_router)
     app.include_router(stories_ai_router)
     app.include_router(stories_router)
+    app.include_router(stories_live_router)
     app.include_router(slides_router)
     app.include_router(stickers_router)
     app.include_router(images_router)
