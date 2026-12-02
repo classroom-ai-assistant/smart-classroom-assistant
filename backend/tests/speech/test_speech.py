@@ -194,5 +194,12 @@ def test_fallback_chain_uses_openai_and_rests_the_exhausted_provider():
     assert asyncio.run(chain.synthesize("كان يا ما كان", "Puck"))[:4] == b"RIFF"
     assert asyncio.run(chain.synthesize("أحسنتم", "Puck"))[:4] == b"RIFF"
     assert Exhausted.calls == 1  # resting after the first 429
-    assert seen[0]["model"] == "gpt-4o-mini-tts" and seen[0]["voice"] == "marin" and seen[0]["response_format"] == "wav"
+    assert seen[0]["model"] == "gpt-4o-mini-tts" and seen[0]["voice"] == "verse" and seen[0]["response_format"] == "wav"
     assert seen[0]["input"] == "كان يا ما كان"
+
+
+
+def test_each_settings_voice_maps_to_a_distinct_openai_voice():
+    from app.modules.speech.client import OPENAI_VOICES, VOICES
+
+    assert set(OPENAI_VOICES) == set(VOICES) and len(set(OPENAI_VOICES.values())) == len(VOICES)

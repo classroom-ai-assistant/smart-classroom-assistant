@@ -116,10 +116,20 @@ OPENAI_STYLE = (
 )
 
 
+# The six voices in the teacher's settings, each mapped to a distinct OpenAI voice.
+OPENAI_VOICES = {
+    "Puck": "verse",
+    "Kore": "coral",
+    "Leda": "shimmer",
+    "Achird": "ash",
+    "Sulafat": "sage",
+    "Zephyr": "marin",
+}
+
+
 class OpenAiSpeechClient:
-    """Backup robot voice (OpenAI TTS) when the Gemini voice quota is used up.
-    Its voices differ from Gemini's, so the teacher's chosen voice is mapped to
-    one fixed friendly voice."""
+    """The robot's main voice (OpenAI TTS, the provider Lama pays for). The
+    six voices in the settings map to six different OpenAI voices."""
 
     def __init__(self, api_key: str, model: str, voice: str, http: httpx.AsyncClient) -> None:
         self._api_key = api_key
@@ -131,7 +141,7 @@ class OpenAiSpeechClient:
         body = {
             "model": self._model,
             "input": text,
-            "voice": self._voice,
+            "voice": OPENAI_VOICES.get(voice, self._voice),
             "instructions": OPENAI_STYLE,
             "response_format": "wav",
         }
