@@ -1,7 +1,7 @@
 """Stories (الحكايات), approved 2026-12-02. Shapes mirror the DB CHECKs."""
 
 from datetime import datetime
-from typing import Any, Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator

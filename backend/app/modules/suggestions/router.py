@@ -9,7 +9,12 @@ from app.modules.activities.schemas import ActivityOut, ActivityUpdate
 from app.modules.ai.client import AiClient
 from app.modules.ai.deps import AiRateLimiter, get_ai_client, get_ai_limiter
 from app.modules.suggestions.repository import SuggestionRepository
-from app.modules.suggestions.schemas import ActivityDraft, ImproveRequest, SuggestActivityRequest, SuggestLessonRequest
+from app.modules.suggestions.schemas import (
+    ActivityDraft,
+    ImproveRequest,
+    SuggestActivityRequest,
+    SuggestLessonRequest,
+)
 from app.modules.suggestions.service import SuggestionService
 
 router = APIRouter(prefix="/api/v1/lessons/{lesson_id}/suggestions", tags=["ai suggestions"])

@@ -9,12 +9,12 @@ from app.database.rls_session import TeacherDatabase
 from app.modules.activities.repository import ActivityRepository
 from app.modules.activities.schemas import (
     CONTENT_ADAPTERS,
-    content_asset_ids,
     ActivityCreate,
     ActivityOrder,
     ActivityOut,
     ActivityType,
     ActivityUpdate,
+    content_asset_ids,
 )
 from app.modules.assets.repository import missing_assets
 from app.modules.lessons.service import LESSON_NOT_FOUND

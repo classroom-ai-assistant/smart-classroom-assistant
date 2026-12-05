@@ -19,7 +19,17 @@ from app.modules.ai import prompts
 from app.modules.ai.client import AiClient, AiReplyFormatError
 from app.modules.ai.deps import AiRateLimiter, get_ai_client, get_ai_limiter
 from app.modules.lessons.service import LESSON_NOT_FOUND
-from app.modules.pages.layout import ANIMATIONS, FONTS, MAX_ELEMENTS, SHAPES, TRANSITIONS, Layout
+from app.modules.pages.layout import (
+    ANIMATIONS,
+    CHARACTERS,
+    EXPRESSIONS,
+    FONTS,
+    MAX_ELEMENTS,
+    POSES,
+    SHAPES,
+    TRANSITIONS,
+    Layout,
+)
 from app.modules.slides import design_prompts
 from app.modules.slides.schemas import SlideQuestion, Speech
 from app.modules.stickers.catalog import names as sticker_names
@@ -78,7 +88,7 @@ def _num(value: Any, low: float, high: float, default: float) -> float:
 
 def _clean_element(raw: Any, index: int, used: set[str]) -> dict[str, Any] | None:
     """Make a model-written element fit the schema, or drop it."""
-    if not isinstance(raw, dict) or raw.get("type") not in {"text", "shape", "sticker", "placeholder"}:
+    if not isinstance(raw, dict) or raw.get("type") not in {"text", "shape", "sticker", "character", "placeholder"}:
         return None
     el: dict[str, Any] = {"type": raw["type"]}
     el_id = str(raw.get("id") or "")
@@ -122,6 +132,13 @@ def _clean_element(raw: Any, index: int, used: set[str]) -> dict[str, Any] | Non
         if raw.get("name") not in sticker_names():
             return None
         el["name"] = raw["name"]
+    elif kind == "character":
+        if raw.get("character") not in CHARACTERS:
+            return None
+        el["character"] = raw["character"]
+        el["expression"] = raw.get("expression") if raw.get("expression") in EXPRESSIONS else "happy"
+        el["pose"] = raw.get("pose") if raw.get("pose") in POSES else "stand"
+        el["flip"] = bool(raw.get("flip", False))
     else:
         query = str(raw.get("query") or "").strip()[:80]
         if not query:

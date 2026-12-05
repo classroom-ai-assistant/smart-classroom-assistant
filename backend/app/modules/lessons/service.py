@@ -2,9 +2,15 @@
 
 from uuid import UUID
 
-from app.modules.lessons.repository import LessonRepository
-from app.modules.lessons.schemas import LessonCreate, LessonDetail, LessonList, LessonSummary, LessonUpdate
 from app.modules.assets.repository import missing_assets
+from app.modules.lessons.repository import LessonRepository
+from app.modules.lessons.schemas import (
+    LessonCreate,
+    LessonDetail,
+    LessonList,
+    LessonSummary,
+    LessonUpdate,
+)
 from app.shared.errors.exceptions import NotFoundError, ValidationFailedError
 
 LESSON_NOT_FOUND = "الدرس غير موجود"

@@ -6,7 +6,10 @@ from typing import Any
 from uuid import UUID
 
 from app.database.rls_session import TeacherDatabase
-from app.modules.activities.repository import PENDING_SUGGESTIONS_SQL, PLACED_ACTIVITIES_SQL
+from app.modules.activities.repository import (
+    PENDING_SUGGESTIONS_SQL,
+    PLACED_ACTIVITIES_SQL,
+)
 from app.modules.slides.repository import SLIDES_SQL
 
 _SUMMARY_COLUMNS = """

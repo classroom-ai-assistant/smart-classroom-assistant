@@ -19,7 +19,14 @@ import re
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from app.modules.stickers.catalog import names as sticker_names
 
@@ -138,6 +145,22 @@ class StickerElement(_Box):
         return value
 
 
+CHARACTERS = ("arnoub", "dobdoub", "qotqot", "boumah", "layan", "fahad")
+EXPRESSIONS = ("happy", "sad", "surprised", "thinking", "talking")
+POSES = ("stand", "wave", "jump")
+
+
+class CharacterElement(_Box):
+    """J-7 (decision Q-4): one of the app's own SVG characters, drawn in the
+    browser from brand colours. Same character in every scene = same look."""
+
+    type: Literal["character"]
+    character: Literal[CHARACTERS]  # type: ignore[valid-type]
+    expression: Literal[EXPRESSIONS] = "happy"  # type: ignore[valid-type]
+    pose: Literal[POSES] = "stand"  # type: ignore[valid-type]
+    flip: bool = False
+
+
 class PlaceholderElement(_Box):
     """An empty picture spot with what to look for (e.g. 'بطة صفراء').
     The teacher fills it from ملفاتي or the free image search."""
@@ -156,7 +179,7 @@ class ShapeElement(_Box):
 
 
 Element = Annotated[
-    TextElement | ImageElement | VideoElement | StickerElement | PlaceholderElement | ShapeElement,
+    TextElement | ImageElement | VideoElement | StickerElement | CharacterElement | PlaceholderElement | ShapeElement,
     Field(discriminator="type"),
 ]
 

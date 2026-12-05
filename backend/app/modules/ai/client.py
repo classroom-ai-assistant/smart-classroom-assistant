@@ -14,7 +14,12 @@ from typing import Any, Protocol
 
 import httpx
 
-from app.shared.errors.exceptions import AiBusyError, AiFailedError, AiRateLimitedError, AiRejectedError
+from app.shared.errors.exceptions import (
+    AiBusyError,
+    AiFailedError,
+    AiRateLimitedError,
+    AiRejectedError,
+)
 
 logger = logging.getLogger("app.ai")
 

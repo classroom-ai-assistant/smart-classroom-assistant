@@ -7,7 +7,12 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from app.database.rls_session import TeacherDatabase, get_teacher_database
 from app.modules.activities.schemas import ActivityType
 from app.modules.saved_pages.repository import SavedPageRepository
-from app.modules.saved_pages.schemas import SavedPageCreate, SavedPageList, SavedPageOut, SavedPageUpdate
+from app.modules.saved_pages.schemas import (
+    SavedPageCreate,
+    SavedPageList,
+    SavedPageOut,
+    SavedPageUpdate,
+)
 from app.modules.saved_pages.service import SavedPageService
 
 router = APIRouter(prefix="/api/v1/saved-pages", tags=["my library"])

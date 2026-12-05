@@ -11,7 +11,12 @@ from app.modules.activities.schemas import PAGE_MODELS, ActivityType
 from app.modules.assets.repository import missing_assets
 from app.modules.pages.layout import asset_ids
 from app.modules.saved_pages.repository import SavedPageRepository
-from app.modules.saved_pages.schemas import SavedPageCreate, SavedPageList, SavedPageOut, SavedPageUpdate
+from app.modules.saved_pages.schemas import (
+    SavedPageCreate,
+    SavedPageList,
+    SavedPageOut,
+    SavedPageUpdate,
+)
 from app.shared.errors.exceptions import NotFoundError, ValidationFailedError
 
 PAGE_NOT_FOUND = "الصفحة غير موجودة في مكتبتك"

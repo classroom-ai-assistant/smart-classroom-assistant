@@ -10,7 +10,13 @@ from fastapi.concurrency import run_in_threadpool
 from app.core.security import CurrentTeacher
 from app.modules.teachers.pin import hash_pin
 from app.modules.teachers.repository import TeacherRepositoryProtocol
-from app.modules.teachers.schemas import KidsModePinSet, ProfileOut, ProfileUpdate, SettingsOut, SettingsUpdate
+from app.modules.teachers.schemas import (
+    KidsModePinSet,
+    ProfileOut,
+    ProfileUpdate,
+    SettingsOut,
+    SettingsUpdate,
+)
 from app.shared.errors.exceptions import NotFoundError, ReauthRequiredError
 
 PIN_REAUTH_SECONDS = 300

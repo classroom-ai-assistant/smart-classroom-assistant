@@ -7,7 +7,11 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from app.shared.errors.exceptions import AppError, ServiceUnavailableError, ValidationFailedError
+from app.shared.errors.exceptions import (
+    AppError,
+    ServiceUnavailableError,
+    ValidationFailedError,
+)
 
 logger = logging.getLogger("app.errors")
 

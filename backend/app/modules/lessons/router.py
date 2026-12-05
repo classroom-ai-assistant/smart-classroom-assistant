@@ -6,7 +6,12 @@ from fastapi import APIRouter, Depends, Query, Response, status
 
 from app.database.rls_session import TeacherDatabase, get_teacher_database
 from app.modules.lessons.repository import LessonRepository
-from app.modules.lessons.schemas import LessonCreate, LessonDetail, LessonList, LessonUpdate
+from app.modules.lessons.schemas import (
+    LessonCreate,
+    LessonDetail,
+    LessonList,
+    LessonUpdate,
+)
 from app.modules.lessons.service import LessonService
 
 router = APIRouter(prefix="/api/v1/lessons", tags=["lessons"])
