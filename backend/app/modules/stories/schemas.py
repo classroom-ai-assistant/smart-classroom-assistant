@@ -1,7 +1,7 @@
 """Stories (الحكايات), approved 2026-12-02. Shapes mirror the DB CHECKs."""
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Any, Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -56,6 +56,7 @@ class StoryCreate(_Strict):
     kind: Kind
     origin: Literal["manual", "ai"] = "manual"
     closing_questions: ClosingQuestions = Field(default_factory=list)
+    bible: dict[str, Any] | None = None  # J-8: the reviewed plan (validated as StoryPlan by the router)
 
 
 class StoryUpdate(_Strict):
@@ -65,6 +66,7 @@ class StoryUpdate(_Strict):
     video_asset_id: UUID | None = None
     cover_asset_id: UUID | None = None
     closing_questions: ClosingQuestions | None = None
+    bible: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def _check(self) -> "StoryUpdate":
@@ -173,6 +175,7 @@ class StorySummary(BaseModel):
 
 class StoryDetail(StorySummary):
     closing_questions: list[dict]
+    bible: dict[str, Any] | None = None
     scenes: list[SceneOut] = []
     cues: list[CueOut] = []
 

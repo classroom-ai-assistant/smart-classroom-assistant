@@ -26,7 +26,7 @@ from (select id, row_number() over (order by order_index) - 1 as pos
 where s.id = r.id and s.order_index <> r.pos
 """
 
-STORY_COLUMNS = frozenset({"title", "moral", "age_group", "video_asset_id", "cover_asset_id", "closing_questions"})
+STORY_COLUMNS = frozenset({"title", "moral", "age_group", "video_asset_id", "cover_asset_id", "closing_questions", "bible"})
 SCENE_UPDATABLE = frozenset({"layout", "narration", "effect", "interaction"})
 CUE_UPDATABLE = frozenset({"at_seconds", "kind", "prompt", "expected_answers", "hint"})
 
@@ -63,7 +63,7 @@ class StoryRepository:
     async def get(self, story_id: UUID) -> dict[str, Any] | None:
         async with self._db.transaction() as conn:
             row = await conn.fetchrow(
-                f"select {SUMMARY}, s.closing_questions from public.stories s where s.id = $1 and s.teacher_id = $2",
+                f"select {SUMMARY}, s.closing_questions, s.bible from public.stories s where s.id = $1 and s.teacher_id = $2",
                 story_id, self._teacher_id,
             )
             if row is None:
@@ -85,11 +85,11 @@ class StoryRepository:
     async def create(self, values: dict[str, Any]) -> UUID:
         async with self._db.transaction() as conn:
             return await conn.fetchval(
-                """insert into public.stories (teacher_id, title, moral, age_group, kind, origin, closing_questions)
-                   values ($1, $2, $3, $4::public.age_group, $5::public.story_kind, $6::public.content_origin, $7)
+                """insert into public.stories (teacher_id, title, moral, age_group, kind, origin, closing_questions, bible)
+                   values ($1, $2, $3, $4::public.age_group, $5::public.story_kind, $6::public.content_origin, $7, $8)
                    returning id""",
                 self._teacher_id, values["title"], values.get("moral"), values["age_group"], values["kind"],
-                values["origin"], values["closing_questions"],
+                values["origin"], values["closing_questions"], values.get("bible"),
             )
 
     async def update(self, story_id: UUID, values: dict[str, Any]) -> bool:
