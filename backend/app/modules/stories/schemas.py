@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from app.modules.pages.layout import Layout
+from app.modules.pages.layout import CHARACTERS, Layout
 
 AgeGroup = Literal["age_3_4", "age_4_5", "age_5_6", "mixed_3_6"]
 Kind = Literal["animated", "video"]
@@ -37,6 +37,32 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+# J-10: what a question asks for. Prediction and reflection have no wrong answer.
+QuestionType = Literal["prediction", "comprehension", "reflection"]
+OPEN_TYPES = frozenset({"prediction", "reflection"})
+
+
+class Choice(_Strict):
+    """A picture answer the children point at: a word with an emoji or one of the app's characters."""
+
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+    emoji: Annotated[str, StringConstraints(strip_whitespace=True, max_length=8)] | None = None
+    character: Literal[CHARACTERS] | None = None  # type: ignore[valid-type]
+    correct: bool = False
+
+
+Choices = Annotated[list[Choice], Field(min_length=2, max_length=4)]
+
+
+def _check_choices(kind: str, qtype: str | None, choices: list[Choice] | None) -> None:
+    if not choices:
+        return
+    if kind != "question":
+        raise ValueError("choices are for questions only")
+    if qtype not in OPEN_TYPES and not any(c.correct for c in choices):
+        raise ValueError("mark the right choice")
+
+
 class Interaction(_Strict):
     """At the end of a scene: a question, «قولوا معي», or a movement («صفّقوا»)."""
 
@@ -44,6 +70,13 @@ class Interaction(_Strict):
     prompt: Prompt
     expected_answers: list[Answer] = Field(default_factory=list, max_length=10)
     hint: Hint | None = None
+    type: QuestionType | None = None
+    choices: Choices | None = None
+
+    @model_validator(mode="after")
+    def _choices(self) -> "Interaction":
+        _check_choices(self.kind, self.type, self.choices)
+        return self
 
 
 class ClosingQuestion(_Strict):
@@ -52,6 +85,13 @@ class ClosingQuestion(_Strict):
     question: Prompt
     expected_answers: list[Answer] = Field(default_factory=list, max_length=10)
     hint: Hint | None = None
+    type: QuestionType | None = None
+    choices: Choices | None = None
+
+    @model_validator(mode="after")
+    def _choices(self) -> "ClosingQuestion":
+        _check_choices("question", self.type, self.choices)
+        return self
 
 
 ClosingQuestions = Annotated[list[ClosingQuestion], Field(max_length=5)]
