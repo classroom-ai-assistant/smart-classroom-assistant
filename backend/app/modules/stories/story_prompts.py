@@ -202,7 +202,9 @@ def scenes_prompt(plan: StoryPlan, age_group: str, options: StoryOptions | None)
         + 
         "- لا تضع خلفية صورة في layout؛ اكتب بدلاً منها background_query: كلمات إنجليزية قصيرة لصورة خلفية كرتونية "
         "(مثل: \"cartoon forest background\").\n"
-        f"- effect لجو المشهد واحد من: {', '.join(EFFECTS)}، ويناسب الحدث (مطر لما تمطر، لمعة للفرح أو السحر، none للعادي).\n"
+        f"- effect لجو المشهد واحد من: {', '.join(EFFECTS)}، ويناسب الحدث (مطر لما تمطر، لمعة أو magic للسحر، night لليل، confetti للاحتفال، none للعادي).\n"
+        "- camera حركة كاميرا هادية: zoom_in للحظة مهمة، pan_left أو pan_right للمشي والتنقل، none للعادي. "
+        "transition للدخول للمشهد: page_turn لبداية جزء جديد من الحكاية، fade للعادي.\n"
         f"- narration: ما يحكيه الروبوت كحكواتي، فيه حوار قصير على لسان الشخصيات، ويضع {PAUSE} حيث ينتظر الأطفال.\n"
         '- interaction اختياري في آخر المشهد: {"kind": "question|chant|action", "prompt": "...", "expected_answers": [...], "hint": "..."}. '
         "نوّع بين: سؤال توقع (وش تتوقعون يصير؟)، وسؤال فهم (ليش سوى كذا؟)، وسؤال تفكير (وش بتسوون لو كنتم مكانه؟)، وترديد، وحركة.\n"
@@ -210,7 +212,7 @@ def scenes_prompt(plan: StoryPlan, age_group: str, options: StoryOptions | None)
         "- closing_questions: من 2 إلى 4 أسئلة بعد النهاية مرتبطة بالقيمة والأهداف.\n"
         "أجب بالشكل:\n"
         '{"title": "...", "moral": "...", "scenes": [{"layout": {"background": "#RRGGBB", "transition": "fade", '
-        '"elements": [...]}, "background_query": "...", "effect": "none", "narration": "...", "interaction": null}], '
+        '"elements": [...]}, "background_query": "...", "effect": "none", "camera": "none", "transition": "fade", "narration": "...", "interaction": null}], '
         '"closing_questions": [{"question": "...", "expected_answers": ["..."], "hint": "..."}]}'
     )
 

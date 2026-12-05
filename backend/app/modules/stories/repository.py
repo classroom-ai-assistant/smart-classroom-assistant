@@ -15,7 +15,10 @@ SUMMARY = """
   (select count(*) from public.story_cues c where c.story_id = s.id)::int as cue_count,
   s.archived_at, s.created_at, s.updated_at
 """
-SCENE_COLUMNS = "sc.id, sc.story_id, sc.order_index, sc.layout, sc.narration, sc.effect, sc.interaction, sc.created_at, sc.updated_at"
+SCENE_COLUMNS = (
+    "sc.id, sc.story_id, sc.order_index, sc.layout, sc.narration, sc.effect, sc.interaction, "
+    "sc.camera, sc.transition, sc.beats, sc.created_at, sc.updated_at"
+)
 CUE_COLUMNS = "c.id, c.story_id, c.at_seconds::float8 as at_seconds, c.kind, c.prompt, c.expected_answers, c.hint"
 
 _COMPACT = """
@@ -26,7 +29,7 @@ where s.id = r.id and s.order_index <> r.pos
 """
 
 STORY_COLUMNS = frozenset({"title", "moral", "age_group", "video_asset_id", "cover_asset_id", "closing_questions", "bible"})
-SCENE_UPDATABLE = frozenset({"layout", "narration", "effect", "interaction"})
+SCENE_UPDATABLE = frozenset({"layout", "narration", "effect", "interaction", "camera", "transition", "beats"})
 CUE_UPDATABLE = frozenset({"at_seconds", "kind", "prompt", "expected_answers", "hint"})
 
 
@@ -162,10 +165,11 @@ class StoryRepository:
                 story_id, pos,
             )
             row = await conn.fetchrow(
-                f"""insert into public.story_scenes as sc (story_id, teacher_id, order_index, layout, narration, effect, interaction)
-                    values ($1, $2, $3, $4, $5, $6, $7) returning {SCENE_COLUMNS}""",
+                f"""insert into public.story_scenes as sc
+                      (story_id, teacher_id, order_index, layout, narration, effect, interaction, camera, transition, beats)
+                    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning {SCENE_COLUMNS}""",
                 story_id, self._teacher_id, pos, values["layout"], values.get("narration"), values["effect"],
-                values.get("interaction"),
+                values.get("interaction"), values.get("camera", "none"), values.get("transition", "fade"), values.get("beats") or [],
             )
             await self._touch(conn, story_id)
         return dict(row)

@@ -10,8 +10,16 @@ from app.modules.pages.layout import Layout
 
 AgeGroup = Literal["age_3_4", "age_4_5", "age_5_6", "mixed_3_6"]
 Kind = Literal["animated", "video"]
-Effect = Literal["none", "rain", "snow", "stars", "leaves", "bubbles", "hearts", "sparkles"]
-EFFECTS = ("none", "rain", "snow", "stars", "leaves", "bubbles", "hearts", "sparkles")
+Effect = Literal[
+    "none", "rain", "snow", "stars", "leaves", "bubbles", "hearts", "sparkles",
+    "fireflies", "confetti", "clouds", "wind", "magic", "night",
+]
+EFFECTS = (
+    "none", "rain", "snow", "stars", "leaves", "bubbles", "hearts", "sparkles",
+    "fireflies", "confetti", "clouds", "wind", "magic", "night",
+)
+Camera = Literal["none", "zoom_in", "zoom_out", "pan_left", "pan_right"]
+Transition = Literal["none", "fade", "page_turn", "slide"]
 InteractionKind = Literal["question", "chant", "action"]
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
@@ -78,11 +86,24 @@ class StoryUpdate(_Strict):
         return self
 
 
+class Beat(_Strict):
+    """J-5: a picture of the scene appears when the narration reaches `part` (0 = start)."""
+
+    element_id: Annotated[str, StringConstraints(min_length=1, max_length=40)]
+    part: int = Field(ge=0, le=10)
+
+
+Beats = Annotated[list[Beat], Field(max_length=40)]
+
+
 class SceneCreate(_Strict):
     layout: Layout = Field(default_factory=Layout)
     narration: Narration | None = None
     effect: Effect = "none"
     interaction: Interaction | None = None
+    camera: Camera = "none"
+    transition: Transition = "fade"
+    beats: Beats = Field(default_factory=list)
     position: int | None = Field(default=None, ge=0)
 
 
@@ -91,12 +112,15 @@ class SceneUpdate(_Strict):
     narration: Narration | None = None
     effect: Effect | None = None
     interaction: Interaction | None = None
+    camera: Camera | None = None
+    transition: Transition | None = None
+    beats: Beats | None = None
 
     @model_validator(mode="after")
     def _check(self) -> "SceneUpdate":
         if not self.model_fields_set:
             raise ValueError("no fields to update")
-        for name in self.model_fields_set & {"layout", "effect"}:
+        for name in self.model_fields_set & {"layout", "effect", "camera", "transition", "beats"}:
             if getattr(self, name) is None:
                 raise ValueError(f"{name} cannot be null")
         return self
@@ -139,6 +163,9 @@ class SceneOut(BaseModel):
     narration: str | None
     effect: str
     interaction: dict | None
+    camera: str = "none"
+    transition: str = "fade"
+    beats: list[dict] = []
     created_at: datetime
     updated_at: datetime
 

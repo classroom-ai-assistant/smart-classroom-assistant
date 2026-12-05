@@ -273,7 +273,7 @@ def _snapshot(story: dict[str, Any]) -> dict[str, Any]:
     return {
         "title": story["title"], "moral": story.get("moral"), "age_group": story["age_group"],
         "closing_questions": plain(story.get("closing_questions") or []), "bible": plain(story.get("bible")),
-        "scenes": [{k: plain(s.get(k)) for k in ("layout", "narration", "effect", "interaction")} for s in story.get("scenes") or []],
+        "scenes": [{k: plain(s.get(k)) for k in ("layout", "narration", "effect", "interaction", "camera", "transition", "beats")} for s in story.get("scenes") or []],
         "cues": [{k: plain(c.get(k)) for k in ("at_seconds", "kind", "prompt", "expected_answers", "hint")} for c in story.get("cues") or []],
     }
 
@@ -340,8 +340,10 @@ async def _restore(conn: Any, teacher_id: UUID, story_id: UUID, snap: dict[str, 
     await conn.execute("delete from public.story_scenes where story_id = $1", story_id)
     for i, s in enumerate(snap.get("scenes") or []):
         await conn.execute(
-            "insert into public.story_scenes (story_id, teacher_id, order_index, layout, narration, effect, interaction) values ($1, $2, $3, $4, $5, $6, $7)",
+            """insert into public.story_scenes (story_id, teacher_id, order_index, layout, narration, effect, interaction, camera, transition, beats)
+               values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)""",
             story_id, teacher_id, i, s.get("layout") or DEFAULT_LAYOUT, s.get("narration"), s.get("effect") or "none", s.get("interaction"),
+            s.get("camera") or "none", s.get("transition") or "fade", s.get("beats") or [],
         )
     await conn.execute("delete from public.story_cues where story_id = $1", story_id)
     for c in snap.get("cues") or []:
