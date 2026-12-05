@@ -18,6 +18,7 @@ from app.database.connection import create_pool
 from app.modules.activities.router import router as activities_router
 from app.modules.ai.client import GeminiClient
 from app.modules.ai.deps import AiRateLimiter
+from app.modules.ai.openai_text import OpenAiTextClient
 from app.modules.assets.router import router as assets_router
 from app.modules.games.router import router as games_router
 from app.modules.health.router import router as health_router
@@ -71,6 +72,10 @@ def create_app(settings: Settings | None = None, *, connect_db: bool = True) -> 
                 ai_http,
                 fallback_model=settings.gemini_fallback_model or None,
             )
+        text_http = None
+        if settings.openai_api_key is not None and getattr(app.state, "openai_text", None) is None:
+            text_http = httpx.AsyncClient(timeout=settings.openai_text_timeout_seconds)
+            app.state.openai_text = OpenAiTextClient(settings.openai_api_key.get_secret_value(), settings.openai_text_model, text_http)
         tts_http = None
         if getattr(app.state, "speech_client", None) is None:
             voices: list = []
@@ -129,6 +134,8 @@ def create_app(settings: Settings | None = None, *, connect_db: bool = True) -> 
                 await image_http.aclose()
             if ai_http is not None:
                 await ai_http.aclose()
+            if text_http is not None:
+                await text_http.aclose()
             if app.state.db_pool is not None:
                 await app.state.db_pool.close()
 
@@ -141,6 +148,7 @@ def create_app(settings: Settings | None = None, *, connect_db: bool = True) -> 
     )
     app.state.settings = settings
     app.state.ai_client = None  # set at startup when GEMINI_API_KEY is configured; tests may inject a fake
+    app.state.openai_text = None  # J-8: set at startup when OPENAI_API_KEY is configured; tests may inject a fake
     app.state.ai_limiter = AiRateLimiter(settings.ai_requests_per_hour)
     app.state.speech_client = None  # set at startup with GEMINI_API_KEY; tests may inject a fake
     app.state.speech_limiter = AiRateLimiter(settings.speech_requests_per_hour)

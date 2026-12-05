@@ -23,13 +23,24 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 
 from app.database.rls_session import TeacherDatabase, get_teacher_database
 from app.modules.ai import prompts
-from app.modules.ai.client import AiClient, AiReplyFormatError
-from app.modules.ai.deps import AiRateLimiter, get_ai_client, get_ai_limiter
+from app.modules.ai.client import AiReplyFormatError
+from app.modules.ai.deps import AiRateLimiter, get_ai_limiter
 from app.modules.pages.layout import Layout
 from app.modules.slides.ai import clean_slide
 from app.modules.slides.design_prompts import design_rules
 from app.modules.slides.narration import PAUSE, clean_pauses
 from app.modules.stories.schemas import EFFECTS, ClosingQuestion, Interaction
+from app.modules.stories.story_prompts import (
+    PLAN_SCHEMA,
+        StoryOptions,
+    StoryPlan,
+    clamp_narration,
+    personalisation,
+    plan_prompt,
+    scene_count_for,
+    scenes_prompt,
+)
+from app.modules.stories.writer import StoryWriter, get_story_writer
 from app.shared.errors.exceptions import AiFailedError, NotFoundError
 
 logger = logging.getLogger("app.ai")
@@ -49,6 +60,17 @@ class GenerateStory(_Strict):
     moral: MoralIn | None = None
     age_group: Literal["age_3_4", "age_4_5", "age_5_6", "mixed_3_6"] = "mixed_3_6"
     scene_count: int = Field(default=6, ge=4, le=10)
+    options: StoryOptions | None = None
+    # J-8: the plan the teacher reviewed (from POST /plan); without it the story is written in one step.
+    plan: StoryPlan | None = None
+
+
+class PlanRequest(_Strict):
+    idea: Idea
+    moral: MoralIn | None = None
+    age_group: Literal["age_3_4", "age_4_5", "age_5_6", "mixed_3_6"] = "mixed_3_6"
+    scene_count: int = Field(default=6, ge=4, le=10)
+    options: StoryOptions | None = None
 
 
 class SceneDraft(BaseModel):
@@ -75,6 +97,7 @@ def story_prompt(data: GenerateStory) -> str:
     return (
         f"فكرة المعلمة للحكاية: <<<{data.idea}>>>\n"
         + (f"القيمة التربوية: <<<{data.moral}>>>\n" if data.moral else "")
+        + personalisation(data.age_group, data.options)
         + f"اكتب حكاية تفاعلية من {data.scene_count} مشاهد بالضبط، لها بداية وعقدة لطيفة ونهاية سعيدة.\n"
         "قواعد الحكاية:\n"
         "- بطل أو بطلان من الحيوانات أو الأشياء، بأسماء عربية لطيفة، وتبقى الشخصيات نفسها في كل المشاهد.\n"
@@ -143,35 +166,95 @@ def clean_scene(raw: Any) -> SceneDraft | None:
     return SceneDraft(layout=layout, narration=narration, effect=effect, interaction=interaction, background_query=query)
 
 
+def clean_plan(raw: Any, scenes: int) -> StoryPlan | None:
+    """Keeps a usable plan: trims to the asked number of beats, drops broken characters."""
+    if not isinstance(raw, dict):
+        return None
+    beats = [{"summary": str(b.get("summary") or "")[:300]} for b in (raw.get("beats") or []) if isinstance(b, dict)]
+    beats = [b for b in beats if b["summary"].strip()][:scenes]
+    cast = []
+    for c in (raw.get("characters") or [])[:4]:
+        if isinstance(c, dict) and str(c.get("name") or "").strip():
+            cast.append({
+                "name": str(c["name"])[:120],
+                "kind": c.get("kind") if c.get("kind") in ("animal", "child", "object", "fantasy") else "animal",
+                **{k: (str(c.get(k) or "").strip()[:300] or "—") for k in ("look", "traits", "speech_style")},
+            })
+    try:
+        return StoryPlan.model_validate({
+            "title": str(raw.get("title") or "").strip()[:150],
+            "moral": str(raw.get("moral") or "").strip()[:80],
+            "summary": str(raw.get("summary") or "").strip()[:600],
+            "learning_goals": [str(g)[:300] for g in (raw.get("learning_goals") or [])[:4] if str(g).strip()],
+            "setting": str(raw.get("setting") or "").strip()[:120],
+            "characters": cast,
+            "beats": beats,
+        })
+    except ValidationError:
+        return None
+
+
+@router.post("/plan", response_model=StoryPlan, summary="AI drafts a story plan for the teacher to review (not saved)")
+async def plan_story(
+    data: PlanRequest,
+    db: TeacherDatabase = Depends(get_teacher_database),
+    writer: StoryWriter = Depends(get_story_writer),
+    limiter: AiRateLimiter = Depends(get_ai_limiter),
+) -> StoryPlan:
+    limiter.check(db.teacher.id)
+    scenes = scene_count_for(data.options, data.scene_count)
+    prompt = plan_prompt(data.idea, data.moral, data.age_group, scenes, data.options)
+    for attempt in range(2):
+        try:
+            raw = await writer.json(
+                prompts.system_prompt(data.age_group), prompt + (prompts.retry_note("الخطة ناقصة") if attempt else ""),
+                task="plan", schema=PLAN_SCHEMA, name="story_plan",
+            )
+        except AiReplyFormatError:
+            continue
+        plan = clean_plan(raw, scenes)
+        if plan and plan.title:
+            if not plan.moral and data.moral:
+                plan = plan.model_copy(update={"moral": data.moral})
+            return plan
+    raise AiFailedError()
+
+
 @router.post("/generate", response_model=StoryDraft, summary="AI writes an animated story (draft, not saved)")
 async def generate_story(
     data: GenerateStory,
     db: TeacherDatabase = Depends(get_teacher_database),
-    ai: AiClient = Depends(get_ai_client),
+    writer: StoryWriter = Depends(get_story_writer),
     limiter: AiRateLimiter = Depends(get_ai_limiter),
 ) -> StoryDraft:
     limiter.check(db.teacher.id)
     system = prompts.system_prompt(data.age_group) + design_rules()
-    prompt = story_prompt(data)
+    if data.plan:
+        wanted = len(data.plan.beats)
+        prompt = scenes_prompt(data.plan, data.age_group, data.options)
+    else:
+        wanted = scene_count_for(data.options, data.scene_count)
+        prompt = story_prompt(data.model_copy(update={"scene_count": wanted}))
     for attempt in range(2):
         try:
-            raw = await ai.generate_json(system, prompt + (prompts.retry_note("لا توجد مشاهد صالحة") if attempt else ""))
+            raw = await writer.json(system, prompt + (prompts.retry_note("لا توجد مشاهد صالحة") if attempt else ""), task="scenes")
         except AiReplyFormatError:
             continue
         if not isinstance(raw, dict):
             continue
-        scenes = [s for r in (raw.get("scenes") or [])[: data.scene_count] if (s := clean_scene(r))]
-        title = str(raw.get("title") or "").strip()[:150]
+        scenes = [s for r in (raw.get("scenes") or [])[:wanted] if (s := clean_scene(r))]
+        scenes = [s.model_copy(update={"narration": clamp_narration(s.narration, data.age_group)}) for s in scenes]
+        title = str(raw.get("title") or (data.plan.title if data.plan else "")).strip()[:150]
         if scenes and title:
-            if len(scenes) < data.scene_count:
-                logger.info("ai story kept %s of %s scenes", len(scenes), data.scene_count)
-            moral = str(raw.get("moral") or data.moral or "").strip()[:80] or None
+            if len(scenes) < wanted:
+                logger.info("ai story kept %s of %s scenes", len(scenes), wanted)
+            moral = str(raw.get("moral") or (data.plan.moral if data.plan else "") or data.moral or "").strip()[:80] or None
             return StoryDraft(
                 title=title,
                 moral=moral,
                 scenes=scenes,
                 closing_questions=_clean_questions(raw.get("closing_questions")),
-                requested=data.scene_count,
+                requested=wanted,
             )
     raise AiFailedError()
 
@@ -184,7 +267,7 @@ async def generate_story(
 async def suggest_closing_questions(
     story_id: UUID,
     db: TeacherDatabase = Depends(get_teacher_database),
-    ai: AiClient = Depends(get_ai_client),
+    writer: StoryWriter = Depends(get_story_writer),
     limiter: AiRateLimiter = Depends(get_ai_limiter),
 ) -> SuggestedQuestions:
     async with db.transaction() as conn:
@@ -213,7 +296,7 @@ async def suggest_closing_questions(
     )
     for _ in range(2):
         try:
-            raw = await ai.generate_json(prompts.system_prompt(story["age_group"]), prompt)
+            raw = await writer.json(prompts.system_prompt(story["age_group"]), prompt, task="closing")
         except AiReplyFormatError:
             continue
         questions = _clean_questions(raw.get("closing_questions") if isinstance(raw, dict) else None)

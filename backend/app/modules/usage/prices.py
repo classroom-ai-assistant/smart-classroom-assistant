@@ -18,6 +18,8 @@ class Prices(BaseModel):
     transcribe_per_min: float
     live_per_min: float
     cover: float
+    text_in_per_m: float = 0.10
+    text_out_per_m: float = 0.50
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "Prices":
@@ -26,7 +28,12 @@ class Prices(BaseModel):
             transcribe_per_min=settings.price_transcribe_usd_per_min,
             live_per_min=settings.price_live_usd_per_min,
             cover=settings.price_cover_usd,
+            text_in_per_m=settings.price_text_in_per_m,
+            text_out_per_m=settings.price_text_out_per_m,
         )
+
+    def text(self, input_tokens: int, output_tokens: int) -> float:
+        return round(input_tokens / 1_000_000 * self.text_in_per_m + output_tokens / 1_000_000 * self.text_out_per_m, 5)
 
 
 def speech_seconds(text: str) -> float:

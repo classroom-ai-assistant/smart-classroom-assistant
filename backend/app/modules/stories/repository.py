@@ -14,7 +14,7 @@ SUMMARY = """
   s.video_asset_id, (select a.storage_path from public.assets a where a.id = s.video_asset_id) as video_path,
   (select count(*) from public.story_scenes sc where sc.story_id = s.id)::int as scene_count,
   (select count(*) from public.story_cues c where c.story_id = s.id)::int as cue_count,
-  s.created_at, s.updated_at
+  s.archived_at, s.created_at, s.updated_at
 """
 SCENE_COLUMNS = "sc.id, sc.story_id, sc.order_index, sc.layout, sc.narration, sc.effect, sc.interaction, sc.created_at, sc.updated_at"
 CUE_COLUMNS = "c.id, c.story_id, c.at_seconds::float8 as at_seconds, c.kind, c.prompt, c.expected_answers, c.hint"
@@ -26,7 +26,7 @@ from (select id, row_number() over (order by order_index) - 1 as pos
 where s.id = r.id and s.order_index <> r.pos
 """
 
-STORY_COLUMNS = frozenset({"title", "moral", "age_group", "video_asset_id", "cover_asset_id", "closing_questions"})
+STORY_COLUMNS = frozenset({"title", "moral", "age_group", "video_asset_id", "cover_asset_id", "closing_questions", "bible"})
 SCENE_UPDATABLE = frozenset({"layout", "narration", "effect", "interaction"})
 CUE_UPDATABLE = frozenset({"at_seconds", "kind", "prompt", "expected_answers", "hint"})
 
@@ -41,26 +41,29 @@ class StoryRepository:
         return self._db
 
     # ------------------------------------------------------------- stories
-    async def search(self, search: str | None, limit: int, offset: int) -> tuple[list[dict[str, Any]], int]:
+    async def search(
+        self, search: str | None, limit: int, offset: int, archived: bool = False
+    ) -> tuple[list[dict[str, Any]], int]:
         pattern = f"%{search.replace(chr(92), chr(92) * 2).replace('%', chr(92) + '%').replace('_', chr(92) + '_')}%" if search else None
         async with self._db.transaction() as conn:
             rows = await conn.fetch(
                 f"""select {SUMMARY} from public.stories s
                     where s.teacher_id = $1 and ($2::text is null or s.title ilike $2 escape '\\')
+                      and (s.archived_at is not null) = $5
                     order by s.updated_at desc, s.id limit $3 offset $4""",
-                self._teacher_id, pattern, limit, offset,
+                self._teacher_id, pattern, limit, offset, archived,
             )
             total = await conn.fetchval(
                 "select count(*) from public.stories s where s.teacher_id = $1 "
-                "and ($2::text is null or s.title ilike $2 escape '\\')",
-                self._teacher_id, pattern,
+                "and ($2::text is null or s.title ilike $2 escape '\\') and (s.archived_at is not null) = $3",
+                self._teacher_id, pattern, archived,
             )
         return [dict(r) for r in rows], int(total)
 
     async def get(self, story_id: UUID) -> dict[str, Any] | None:
         async with self._db.transaction() as conn:
             row = await conn.fetchrow(
-                f"select {SUMMARY}, s.closing_questions from public.stories s where s.id = $1 and s.teacher_id = $2",
+                f"select {SUMMARY}, s.closing_questions, s.bible from public.stories s where s.id = $1 and s.teacher_id = $2",
                 story_id, self._teacher_id,
             )
             if row is None:
@@ -82,11 +85,11 @@ class StoryRepository:
     async def create(self, values: dict[str, Any]) -> UUID:
         async with self._db.transaction() as conn:
             return await conn.fetchval(
-                """insert into public.stories (teacher_id, title, moral, age_group, kind, origin, closing_questions)
-                   values ($1, $2, $3, $4::public.age_group, $5::public.story_kind, $6::public.content_origin, $7)
+                """insert into public.stories (teacher_id, title, moral, age_group, kind, origin, closing_questions, bible)
+                   values ($1, $2, $3, $4::public.age_group, $5::public.story_kind, $6::public.content_origin, $7, $8)
                    returning id""",
                 self._teacher_id, values["title"], values.get("moral"), values["age_group"], values["kind"],
-                values["origin"], values["closing_questions"],
+                values["origin"], values["closing_questions"], values.get("bible"),
             )
 
     async def update(self, story_id: UUID, values: dict[str, Any]) -> bool:
@@ -109,6 +112,16 @@ class StoryRepository:
                        approved_at = case when $3 = 'approved' then now() else null end
                    where id = $1 and teacher_id = $2""",
                 story_id, self._teacher_id, status,
+            )
+        return result == "UPDATE 1"
+
+    async def set_archived(self, story_id: UUID, archived: bool) -> bool:
+        """Archive keeps the story and its status; it is hidden from the library and cannot be played."""
+        async with self._db.transaction() as conn:
+            result = await conn.execute(
+                """update public.stories set archived_at = case when $3 then coalesce(archived_at, now()) else null end
+                   where id = $1 and teacher_id = $2""",
+                story_id, self._teacher_id, archived,
             )
         return result == "UPDATE 1"
 
