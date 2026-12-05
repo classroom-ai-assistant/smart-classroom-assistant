@@ -48,6 +48,7 @@ from app.modules.speech.client import (
 from app.modules.speech.router import router as speech_router
 from app.modules.stickers.router import router as stickers_router
 from app.modules.stories.ai import router as stories_ai_router
+from app.modules.stories.assistant import router as stories_assistant_router
 from app.modules.stories.live import router as stories_live_router
 from app.modules.stories.router import router as stories_router
 from app.modules.suggestions.router import router as suggestions_router
@@ -198,6 +199,7 @@ def create_app(settings: Settings | None = None, *, connect_db: bool = True) -> 
     app.include_router(cover_router)
     app.include_router(draft_cover_router)
     app.include_router(stories_ai_router)
+    app.include_router(stories_assistant_router)
     app.include_router(stories_router)
     app.include_router(stories_live_router)
     app.include_router(slides_router)
