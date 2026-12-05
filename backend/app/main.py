@@ -35,6 +35,7 @@ from app.modules.listening.live import router as live_router
 from app.modules.listening.router import router as listening_router
 from app.modules.saved_pages.router import router as saved_pages_router
 from app.modules.saved_slides.router import router as saved_slides_router
+from app.modules.schedule.router import router as schedule_router
 from app.modules.sessions.router import PinGuard
 from app.modules.sessions.router import router as sessions_router
 from app.modules.slides.ai import router as slides_ai_router
@@ -199,6 +200,7 @@ def create_app(settings: Settings | None = None, *, connect_db: bool = True) -> 
     app.include_router(sessions_router)
     app.include_router(cover_router)
     app.include_router(draft_cover_router)
+    app.include_router(schedule_router)
     app.include_router(stories_ai_router)
     app.include_router(stories_assistant_router)
     app.include_router(stories_listen_router)
