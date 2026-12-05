@@ -5,7 +5,7 @@ from uuid import UUID
 
 from app.database.rls_session import TeacherDatabase
 
-COLUMNS = "g.id, g.title, g.category, g.provider, g.embed_key, g.template_id, g.theme_id"
+COLUMNS = "g.id, g.title, g.category, g.provider, g.embed_key, g.template_id, g.theme_id, g.thumb_suffix"
 
 
 class GameRepository:
