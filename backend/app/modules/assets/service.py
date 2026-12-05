@@ -51,6 +51,9 @@ class AssetService:
                 "height": data.height if kind is not kind.pdf else None,
                 "source": data.source,
                 "attribution": data.attribution or None,
+                "source_ref": data.source_ref,
+                "source_url": data.source_url,
+                "author": data.author or None,
             }
         )
         if row is None:

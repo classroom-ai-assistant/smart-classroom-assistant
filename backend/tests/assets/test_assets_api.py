@@ -4,6 +4,7 @@ create. Skipped unless TEST_ADMIN_DATABASE_URL points at a local Postgres."""
 
 import asyncio
 import json
+from pathlib import Path
 from uuid import uuid4
 
 import asyncpg
@@ -121,3 +122,52 @@ def test_invalid_body(db_client, teacher, body):
 
 def test_requires_token(db_client):
     assert db_client.get("/api/v1/assets").status_code == 401
+
+
+# ------------------------------------------------------------- J-14 licence
+def test_licence_follows_the_source(db_client, teacher, upload):
+    h = teacher["headers"]
+    own = _register(db_client, h, upload(teacher["id"])).json()
+    assert (own["license"], own["source_ref"], own["author"]) == ("own", None, None)
+    lib = _register(db_client, h, upload(teacher["id"], mime="image/jpeg", ext="jpg"), source="library",
+                    attribution="Ahmed — Pixabay", source_ref="pixabay:12345", source_url="https://pixabay.com/photos/duck-12345/", author="Ahmed").json()
+    assert (lib["license"], lib["source_ref"], lib["source_url"], lib["author"]) == ("pixabay", "pixabay:12345", "https://pixabay.com/photos/duck-12345/", "Ahmed")
+    ai = _register(db_client, h, upload(teacher["id"], mime="image/webp", ext="webp"), source="ai").json()
+    assert ai["license"] == "ai_generated"
+
+
+@pytest.mark.parametrize("extra", [
+    {"source": "upload", "author": "someone"},                                  # provider details only for library
+    {"source": "library", "source_url": "https://evil.example.com/x"},           # pixabay pages only
+    {"source": "library", "source_ref": "flickr:1"},
+])
+def test_bad_provider_details(db_client, teacher, upload, extra):
+    assert _register(db_client, teacher["headers"], upload(teacher["id"]), **extra).status_code == 422
+
+
+def test_backfill_of_existing_library_pictures(migrated_dsn, make_teacher):
+    """The migration fills licence, id and author for rows stored before J-14 (simulated by re-running its updates)."""
+    tid = make_teacher("أ. ريم")
+
+    async def run():
+        conn = await asyncpg.connect(migrated_dsn)
+        try:
+            await conn.execute(
+                "insert into storage.objects (bucket_id, name, metadata) values ('teacher-assets', $1, '{\"size\": 10, \"mimetype\": \"image/jpeg\"}')",
+                f"{tid}/old.jpg")
+            await conn.execute(
+                """insert into public.assets (teacher_id, kind, source, storage_path, file_name, mime_type, size_bytes, attribution)
+                   values ($1, 'image', 'library', $2, 'pixabay-777.jpg', 'image/jpeg', 10, 'Sara — Pixabay')""",
+                tid, f"{tid}/old.jpg")
+            await conn.execute("update public.assets set source_ref = null, author = null")
+            [migration] = Path(__file__).resolve().parents[3].glob("supabase/migrations/*_asset_licence.sql")
+            for stmt in migration.read_text(encoding="utf-8").split(";"):
+                body = "\n".join(line for line in stmt.splitlines() if not line.strip().startswith("--")).strip()
+                if body.startswith("update public.assets"):
+                    await conn.execute(body)
+            return await conn.fetchrow("select source_ref, author, license from public.assets where file_name = 'pixabay-777.jpg'")
+        finally:
+            await conn.close()
+
+    row = asyncio.run(run())
+    assert (row["source_ref"], row["author"], row["license"]) == ("pixabay:777", "Sara", "pixabay")
