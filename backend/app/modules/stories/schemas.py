@@ -166,6 +166,7 @@ class StorySummary(BaseModel):
     video_path: str | None
     scene_count: int
     cue_count: int
+    archived_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 

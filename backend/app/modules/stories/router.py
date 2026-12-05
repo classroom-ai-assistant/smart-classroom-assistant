@@ -38,6 +38,8 @@ from app.shared.errors.exceptions import ConflictError, NotFoundError, Validatio
 router = APIRouter(prefix="/api/v1/stories", tags=["stories"])
 
 STORY_NOT_FOUND = "الحكاية غير موجودة"
+STORY_NOT_APPROVED = "اعتمدي الحكاية أولاً قبل عرضها للأطفال"
+STORY_ARCHIVED = "الحكاية في الأرشيف. رجّعيها للمكتبة أولاً"
 SCENE_NOT_FOUND = "المشهد غير موجود"
 CUE_NOT_FOUND = "نقطة التوقف غير موجودة"
 
@@ -72,9 +74,10 @@ async def list_stories(
     q: str | None = Query(default=None, max_length=100),
     limit: int = Query(default=12, ge=1, le=50),
     offset: int = Query(default=0, ge=0),
+    archived: bool = Query(default=False, description="true: the archive instead of the library"),
     repo: StoryRepository = Depends(get_repo),
 ) -> StoryList:
-    rows, total = await repo.search(q.strip() if q and q.strip() else None, limit, offset)
+    rows, total = await repo.search(q.strip() if q and q.strip() else None, limit, offset, archived)
     return StoryList(items=[StorySummary(**r) for r in rows], total=total)
 
 
@@ -125,6 +128,30 @@ async def approve_story(story_id: UUID, repo: StoryRepository = Depends(get_repo
 @router.post("/{story_id}/reject", response_model=StoryDetail, summary="Reject (not shown to children)")
 async def reject_story(story_id: UUID, repo: StoryRepository = Depends(get_repo)) -> StoryDetail:
     if not await repo.set_status(story_id, "rejected"):
+        raise NotFoundError(STORY_NOT_FOUND)
+    return await _detail(repo, story_id)
+
+
+@router.get("/{story_id}/play", response_model=StoryDetail, summary="A story for the children (approved and not archived only, FR-025)")
+async def play_story(story_id: UUID, repo: StoryRepository = Depends(get_repo)) -> StoryDetail:
+    story = await _detail(repo, story_id)
+    if story.archived_at is not None:
+        raise ConflictError(STORY_ARCHIVED, details=[{"field": "archived_at", "type": "archived"}])
+    if story.approval_status != "approved":
+        raise ConflictError(STORY_NOT_APPROVED, details=[{"field": "approval_status", "type": "not_approved"}])
+    return story
+
+
+@router.post("/{story_id}/archive", response_model=StoryDetail, summary="Archive: hidden from the library, kept as is")
+async def archive_story(story_id: UUID, repo: StoryRepository = Depends(get_repo)) -> StoryDetail:
+    if not await repo.set_archived(story_id, True):
+        raise NotFoundError(STORY_NOT_FOUND)
+    return await _detail(repo, story_id)
+
+
+@router.post("/{story_id}/unarchive", response_model=StoryDetail, summary="Back to the library")
+async def unarchive_story(story_id: UUID, repo: StoryRepository = Depends(get_repo)) -> StoryDetail:
+    if not await repo.set_archived(story_id, False):
         raise NotFoundError(STORY_NOT_FOUND)
     return await _detail(repo, story_id)
 
