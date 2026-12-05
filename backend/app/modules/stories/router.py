@@ -70,6 +70,17 @@ def _dump_layout(layout: Layout) -> dict[str, Any]:
     return layout.model_dump(mode="json", exclude_none=True)
 
 
+async def _check_paths(repo: StoryRepository, story_id: UUID, next_id: UUID | None, interaction: Any, scene_id: UUID | None) -> None:
+    """J-11: a path may only lead to another scene of the same story."""
+    targets = {c.goto for c in (getattr(interaction, "choices", None) or []) if c.goto}
+    if next_id:
+        targets.add(next_id)
+    if scene_id is not None and scene_id in targets:
+        raise ValidationFailedError("المشهد ما يقدر يروح لنفسه", details=[{"field": "next_scene_id", "type": "self"}])
+    if await repo.foreign_scenes(story_id, targets):
+        raise ValidationFailedError("المشهد المختار مو من هالحكاية", details=[{"field": "next_scene_id", "type": "not_found"}])
+
+
 def _bible(raw: dict[str, Any] | None) -> dict[str, Any] | None:
     """The story plan (J-8), checked against its shape; nothing else is stored there."""
     if raw is None:
@@ -200,6 +211,7 @@ async def add_scene(story_id: UUID, data: SceneCreate, repo: StoryRepository = D
     if await repo.scene_count(story_id) >= MAX_SCENES:
         raise ValidationFailedError(f"الحد {MAX_SCENES} مشهداً", details=[{"field": "scenes", "type": "too_many"}])
     await _check_assets(repo, layout_assets(data.layout), "layout")
+    await _check_paths(repo, story_id, data.next_scene_id, data.interaction, None)
     row = await repo.insert_scene(
         story_id,
         data.position,
@@ -211,6 +223,8 @@ async def add_scene(story_id: UUID, data: SceneCreate, repo: StoryRepository = D
             "camera": data.camera,
             "transition": data.transition,
             "beats": [b.model_dump() for b in data.beats],
+            "next_scene_id": data.next_scene_id,
+            "ends_story": data.ends_story,
         },
     )
     if row is None:
@@ -238,6 +252,12 @@ async def update_scene(
             values[name] = getattr(data, name)
     if "beats" in fields and data.beats is not None:
         values["beats"] = [b.model_dump() for b in data.beats]
+    if "next_scene_id" in fields:
+        values["next_scene_id"] = data.next_scene_id
+    if "ends_story" in fields:
+        values["ends_story"] = data.ends_story
+    await _check_paths(repo, story_id, data.next_scene_id if "next_scene_id" in fields else None,
+                       data.interaction if "interaction" in fields else None, scene_id)
     row = await repo.update_scene(story_id, scene_id, values)
     if row is None:
         raise NotFoundError(SCENE_NOT_FOUND)

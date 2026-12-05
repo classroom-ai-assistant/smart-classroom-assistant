@@ -49,6 +49,7 @@ class Choice(_Strict):
     emoji: Annotated[str, StringConstraints(strip_whitespace=True, max_length=8)] | None = None
     character: Literal[CHARACTERS] | None = None  # type: ignore[valid-type]
     correct: bool = False
+    goto: UUID | None = None  # J-11: this answer leads to that scene of the same story
 
 
 Choices = Annotated[list[Choice], Field(min_length=2, max_length=4)]
@@ -59,6 +60,8 @@ def _check_choices(kind: str, qtype: str | None, choices: list[Choice] | None) -
         return
     if kind != "question":
         raise ValueError("choices are for questions only")
+    if any(c.goto for c in choices):
+        return  # a path choice: every answer is right, it only picks where the story goes
     if qtype not in OPEN_TYPES and not any(c.correct for c in choices):
         raise ValueError("mark the right choice")
 
@@ -90,6 +93,8 @@ class ClosingQuestion(_Strict):
 
     @model_validator(mode="after")
     def _choices(self) -> "ClosingQuestion":
+        if any(c.goto for c in self.choices or []):
+            raise ValueError("closing questions cannot change the path")
         _check_choices("question", self.type, self.choices)
         return self
 
@@ -144,6 +149,8 @@ class SceneCreate(_Strict):
     camera: Camera = "none"
     transition: Transition = "fade"
     beats: Beats = Field(default_factory=list)
+    next_scene_id: UUID | None = None
+    ends_story: bool = False
     position: int | None = Field(default=None, ge=0)
 
 
@@ -155,12 +162,14 @@ class SceneUpdate(_Strict):
     camera: Camera | None = None
     transition: Transition | None = None
     beats: Beats | None = None
+    next_scene_id: UUID | None = None
+    ends_story: bool | None = None
 
     @model_validator(mode="after")
     def _check(self) -> "SceneUpdate":
         if not self.model_fields_set:
             raise ValueError("no fields to update")
-        for name in self.model_fields_set & {"layout", "effect", "camera", "transition", "beats"}:
+        for name in self.model_fields_set & {"layout", "effect", "camera", "transition", "beats", "ends_story"}:
             if getattr(self, name) is None:
                 raise ValueError(f"{name} cannot be null")
         return self
@@ -206,6 +215,8 @@ class SceneOut(BaseModel):
     camera: str = "none"
     transition: str = "fade"
     beats: list[dict] = []
+    next_scene_id: UUID | None = None
+    ends_story: bool = False
     created_at: datetime
     updated_at: datetime
 
