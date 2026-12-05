@@ -25,7 +25,7 @@ from app.database.rls_session import TeacherDatabase, get_teacher_database
 from app.modules.ai import prompts
 from app.modules.ai.client import AiReplyFormatError
 from app.modules.ai.deps import AiRateLimiter, get_ai_limiter
-from app.modules.pages.layout import Layout
+from app.modules.pages.layout import CHARACTERS, Layout
 from app.modules.slides.ai import clean_slide
 from app.modules.slides.design_prompts import design_rules
 from app.modules.slides.narration import PAUSE, clean_pauses
@@ -124,6 +124,27 @@ def story_prompt(data: GenerateStory) -> str:
     )
 
 
+def clean_ask_extras(raw: dict[str, Any], kind: str) -> dict[str, Any]:
+    """J-10: question type and picture choices from the model; anything broken is dropped (never the question)."""
+    if kind != "question":
+        return {}
+    qtype = raw.get("type") if raw.get("type") in ("prediction", "comprehension", "reflection") else None
+    choices = []
+    for c in (raw.get("choices") or [])[:4] if isinstance(raw.get("choices"), list) else []:
+        if isinstance(c, dict) and str(c.get("label") or "").strip():
+            choices.append({
+                "label": str(c["label"]).strip()[:40],
+                "emoji": (str(c["emoji"]).strip()[:8] or None) if c.get("emoji") else None,
+                "character": c.get("character") if c.get("character") in CHARACTERS else None,
+                "correct": bool(c.get("correct", False)),
+            })
+    out: dict[str, Any] = {"type": qtype} if qtype else {}
+    open_q = qtype in ("prediction", "reflection")
+    if len(choices) >= 2 and (open_q or any(c["correct"] for c in choices)):
+        out["choices"] = choices
+    return out
+
+
 def _clean_questions(raw: Any) -> list[ClosingQuestion]:
     out: list[ClosingQuestion] = []
     for item in raw if isinstance(raw, list) else []:
@@ -136,6 +157,7 @@ def _clean_questions(raw: Any) -> list[ClosingQuestion]:
                         "question": str(item.get("question") or "")[:300],
                         "expected_answers": [str(a)[:100] for a in (item.get("expected_answers") or [])[:10] if str(a).strip()],
                         "hint": (str(item["hint"])[:300] if item.get("hint") else None),
+                        **clean_ask_extras(item, "question"),
                     }
                 )
             )
@@ -155,13 +177,15 @@ def clean_scene(raw: Any) -> SceneDraft | None:
     interaction = None
     if isinstance(raw.get("interaction"), dict):
         i = raw["interaction"]
+        kind = i.get("kind") if i.get("kind") in ("question", "chant", "action") else "question"
         try:
             interaction = Interaction.model_validate(
                 {
-                    "kind": i.get("kind") if i.get("kind") in ("question", "chant", "action") else "question",
+                    "kind": kind,
                     "prompt": str(i.get("prompt") or "")[:300],
                     "expected_answers": [str(a)[:100] for a in (i.get("expected_answers") or [])[:10] if str(a).strip()],
                     "hint": (str(i["hint"])[:300] if i.get("hint") else None),
+                    **clean_ask_extras(i, kind),
                 }
             )
         except ValidationError:

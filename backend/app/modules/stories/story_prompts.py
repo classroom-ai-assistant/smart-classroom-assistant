@@ -206,8 +206,12 @@ def scenes_prompt(plan: StoryPlan, age_group: str, options: StoryOptions | None)
         "- camera حركة كاميرا هادية: zoom_in للحظة مهمة، pan_left أو pan_right للمشي والتنقل، none للعادي. "
         "transition للدخول للمشهد: page_turn لبداية جزء جديد من الحكاية، fade للعادي.\n"
         f"- narration: ما يحكيه الروبوت كحكواتي، فيه حوار قصير على لسان الشخصيات، ويضع {PAUSE} حيث ينتظر الأطفال.\n"
-        '- interaction اختياري في آخر المشهد: {"kind": "question|chant|action", "prompt": "...", "expected_answers": [...], "hint": "..."}. '
-        "نوّع بين: سؤال توقع (وش تتوقعون يصير؟)، وسؤال فهم (ليش سوى كذا؟)، وسؤال تفكير (وش بتسوون لو كنتم مكانه؟)، وترديد، وحركة.\n"
+        '- interaction اختياري في آخر المشهد: {"kind": "question|chant|action", "prompt": "...", "expected_answers": [...], "hint": "...", '
+        '"type": "prediction|comprehension|reflection", "choices": [{"label": "...", "emoji": "🐰", "character": null, "correct": true}]}. '
+        "نوّع بين: سؤال توقع prediction (وش تتوقعون يصير؟)، وسؤال فهم comprehension (ليش سوى كذا؟)، وسؤال تفكير reflection "
+        "(وش بتسوون لو كنتم مكانه؟)، وترديد، وحركة. type و choices للأسئلة فقط. "
+        "choices اختيارية: من 2 إلى 4 إجابات مصورة قصيرة جداً بإيموجي أو شخصية من المكتبة، وفي سؤال الفهم حدد الصحيحة correct=true، "
+        "وفي التوقع والتفكير كل الاختيارات صحيحة.\n"
         "- اجعل في نصف المشاهد تقريباً تفاعلاً.\n"
         "- closing_questions: من 2 إلى 4 أسئلة بعد النهاية مرتبطة بالقيمة والأهداف.\n"
         "أجب بالشكل:\n"
