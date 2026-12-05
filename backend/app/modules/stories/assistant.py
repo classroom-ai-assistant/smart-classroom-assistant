@@ -273,7 +273,7 @@ def _snapshot(story: dict[str, Any]) -> dict[str, Any]:
     return {
         "title": story["title"], "moral": story.get("moral"), "age_group": story["age_group"],
         "closing_questions": plain(story.get("closing_questions") or []), "bible": plain(story.get("bible")),
-        "scenes": [{k: plain(s.get(k)) for k in ("layout", "narration", "effect", "interaction", "camera", "transition", "beats")} for s in story.get("scenes") or []],
+        "scenes": [{k: plain(s.get(k)) for k in ("id", "layout", "narration", "effect", "interaction", "camera", "transition", "beats", "next_scene_id", "ends_story")} for s in story.get("scenes") or []],
         "cues": [{k: plain(c.get(k)) for k in ("at_seconds", "kind", "prompt", "expected_answers", "hint")} for c in story.get("cues") or []],
     }
 
@@ -338,13 +338,30 @@ async def _restore(conn: Any, teacher_id: UUID, story_id: UUID, snap: dict[str, 
         story_id, snap["title"], snap.get("moral"), snap["age_group"], snap.get("closing_questions") or [], snap.get("bible"),
     )
     await conn.execute("delete from public.story_scenes where story_id = $1", story_id)
-    for i, s in enumerate(snap.get("scenes") or []):
-        await conn.execute(
-            """insert into public.story_scenes (story_id, teacher_id, order_index, layout, narration, effect, interaction, camera, transition, beats)
-               values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)""",
+    new_ids: dict[str, str] = {}
+    scenes = snap.get("scenes") or []
+    for i, s in enumerate(scenes):
+        new_id = await conn.fetchval(
+            """insert into public.story_scenes (story_id, teacher_id, order_index, layout, narration, effect, interaction, camera, transition, beats, ends_story)
+               values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id""",
             story_id, teacher_id, i, s.get("layout") or DEFAULT_LAYOUT, s.get("narration"), s.get("effect") or "none", s.get("interaction"),
-            s.get("camera") or "none", s.get("transition") or "fade", s.get("beats") or [],
+            s.get("camera") or "none", s.get("transition") or "fade", s.get("beats") or [], bool(s.get("ends_story")),
         )
+        if s.get("id"):
+            new_ids[str(s["id"])] = str(new_id)
+    # J-11: paths point at the restored scenes (ids change on restore)
+    for i, s in enumerate(scenes):
+        nxt = new_ids.get(str(s.get("next_scene_id")))
+        inter = s.get("interaction")
+        if isinstance(inter, dict) and inter.get("choices"):
+            inter = {**inter, "choices": [
+                {**c, "goto": new_ids.get(str(c.get("goto")))} if isinstance(c, dict) and c.get("goto") else c for c in inter["choices"]
+            ]}
+        if nxt or inter is not s.get("interaction"):
+            await conn.execute(
+                "update public.story_scenes set next_scene_id = $3, interaction = $4 where story_id = $1 and order_index = $2",
+                story_id, i, nxt, inter,
+            )
     await conn.execute("delete from public.story_cues where story_id = $1", story_id)
     for c in snap.get("cues") or []:
         await conn.execute(

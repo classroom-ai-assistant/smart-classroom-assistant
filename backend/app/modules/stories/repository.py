@@ -17,7 +17,7 @@ SUMMARY = """
 """
 SCENE_COLUMNS = (
     "sc.id, sc.story_id, sc.order_index, sc.layout, sc.narration, sc.effect, sc.interaction, "
-    "sc.camera, sc.transition, sc.beats, sc.created_at, sc.updated_at"
+    "sc.camera, sc.transition, sc.beats, sc.next_scene_id, sc.ends_story, sc.created_at, sc.updated_at"
 )
 CUE_COLUMNS = "c.id, c.story_id, c.at_seconds::float8 as at_seconds, c.kind, c.prompt, c.expected_answers, c.hint"
 
@@ -29,7 +29,9 @@ where s.id = r.id and s.order_index <> r.pos
 """
 
 STORY_COLUMNS = frozenset({"title", "moral", "age_group", "video_asset_id", "cover_asset_id", "closing_questions", "bible"})
-SCENE_UPDATABLE = frozenset({"layout", "narration", "effect", "interaction", "camera", "transition", "beats"})
+SCENE_UPDATABLE = frozenset(
+    {"layout", "narration", "effect", "interaction", "camera", "transition", "beats", "next_scene_id", "ends_story"}
+)
 CUE_UPDATABLE = frozenset({"at_seconds", "kind", "prompt", "expected_answers", "hint"})
 
 
@@ -166,10 +168,12 @@ class StoryRepository:
             )
             row = await conn.fetchrow(
                 f"""insert into public.story_scenes as sc
-                      (story_id, teacher_id, order_index, layout, narration, effect, interaction, camera, transition, beats)
-                    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning {SCENE_COLUMNS}""",
+                      (story_id, teacher_id, order_index, layout, narration, effect, interaction, camera, transition, beats,
+                       next_scene_id, ends_story)
+                    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning {SCENE_COLUMNS}""",
                 story_id, self._teacher_id, pos, values["layout"], values.get("narration"), values["effect"],
                 values.get("interaction"), values.get("camera", "none"), values.get("transition", "fade"), values.get("beats") or [],
+                values.get("next_scene_id"), values.get("ends_story", False),
             )
             await self._touch(conn, story_id)
         return dict(row)
@@ -234,6 +238,16 @@ class StoryRepository:
                     story_id,
                 )
             ]
+
+    async def foreign_scenes(self, story_id: UUID, ids: set[UUID]) -> set[UUID]:
+        """J-11: which of these scene ids are not scenes of this story."""
+        if not ids:
+            return set()
+        async with self._db.transaction() as conn:
+            rows = await conn.fetch(
+                "select id from public.story_scenes where story_id = $1 and id = any($2::uuid[])", story_id, list(ids)
+            )
+        return ids - {r["id"] for r in rows}
 
     # ------------------------------------------------------------- cues
     async def cue_count(self, story_id: UUID) -> int:
