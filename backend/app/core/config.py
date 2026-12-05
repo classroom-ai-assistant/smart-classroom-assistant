@@ -61,10 +61,27 @@ class Settings(BaseSettings):
     # Backup robot voice when Gemini's voice quota is used up (same OpenAI key).
     openai_tts_model: str = "gpt-4o-mini-tts"
     openai_tts_voice: str = "marin"
+    # MP3 is about ten times smaller than WAV: cheaper to store and faster to load.
+    openai_tts_format: Literal["mp3", "wav"] = "mp3"
     # AI lesson covers (OpenAI images, same key). "low" keeps each picture cheap.
     openai_image_model: str = "gpt-image-2.6-flare"
     openai_image_quality: Literal["low", "medium", "high"] = "low"
     covers_per_hour: int = Field(default=10, ge=1)
+
+    # J-3: monthly budget guard for the shared OpenAI key (estimated USD, all
+    # teachers together). Past it, paid OpenAI calls are refused with a clear
+    # message; stored story voices keep playing.
+    ai_budget_usd: float = Field(default=4.0, ge=0)
+    # Price estimates used for the usage log (USD). The OpenAI dashboard stays
+    # the reference; adjust here when the published prices change.
+    price_tts_usd_per_min: float = Field(default=0.015, ge=0)
+    price_transcribe_usd_per_min: float = Field(default=0.006, ge=0)
+    price_live_usd_per_min: float = Field(default=0.06, ge=0)
+    price_cover_usd: float = Field(default=0.01, ge=0)
+    # «كلّمي» limits (decision Q-5, proposed values): the call ends after this
+    # long, or after this many seconds with nobody speaking.
+    live_call_max_seconds: int = Field(default=180, ge=30, le=600)
+    live_call_idle_seconds: int = Field(default=25, ge=10, le=120)
 
     @field_validator("cors_origins", mode="before")
     @classmethod

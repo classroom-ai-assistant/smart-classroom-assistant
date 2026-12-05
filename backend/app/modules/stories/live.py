@@ -10,7 +10,7 @@ from typing import Any
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
 from app.database.rls_session import TeacherDatabase, get_teacher_database
 from app.modules.ai.deps import AiRateLimiter
@@ -24,8 +24,10 @@ from app.modules.listening.live import (
     get_live_limiter,
     logger,
     mint_live_session,
+    with_limits,
 )
 from app.modules.slides.narration import PAUSE, STYLES
+from app.modules.usage.ledger import UsageLedger, get_usage_ledger
 from app.shared.errors.exceptions import NotFoundError
 
 router = APIRouter(prefix="/api/v1/stories/{story_id}", tags=["stories"])
@@ -69,11 +71,13 @@ def story_instructions(
 @router.post("/live-session", response_model=LiveSession, summary="Live voice call during a story (interruptions)")
 async def start_story_live_session(
     story_id: UUID,
+    request: Request,
     scene_id: UUID | None = None,
     db: TeacherDatabase = Depends(get_teacher_database),
     config: LiveConfig = Depends(get_live_config),
     http: httpx.AsyncClient = Depends(get_live_http),
     limiter: AiRateLimiter = Depends(get_live_limiter),
+    ledger: UsageLedger = Depends(get_usage_ledger),
 ) -> LiveSession:
     async with db.transaction() as conn:
         story = await conn.fetchrow(
@@ -100,9 +104,10 @@ async def start_story_live_session(
         if current is None:
             raise NotFoundError("المشهد غير موجود")
     limiter.check(db.teacher.id)
+    await ledger.check()
     robot_d = dict(robot) if robot else {"robot_name": "روبو", "robot_style": "storyteller"}
-    session = await mint_live_session(
+    session = with_limits(await mint_live_session(
         config, http, story_instructions(dict(story), robot_d, [dict(s) for s in scenes], [dict(c) for c in cues], current)
-    )
+    ), request)
     logger.info("openai realtime secret ok model=%s story_scenes=%s", config.model, len(scenes))
     return session

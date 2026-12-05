@@ -25,7 +25,13 @@ from app.modules.ai.deps import AiRateLimiter
 from app.modules.listening.client import Transcriber
 from app.modules.listening.matching import match
 from app.modules.slides.service import SLIDE_NOT_FOUND
-from app.shared.errors.exceptions import AiUnavailableError, NotFoundError, ValidationFailedError
+from app.modules.usage.ledger import UsageLedger, get_usage_ledger
+from app.modules.usage.prices import per_minute, recording_seconds
+from app.shared.errors.exceptions import (
+    AiUnavailableError,
+    NotFoundError,
+    ValidationFailedError,
+)
 
 router = APIRouter(prefix="/api/v1/lessons/{lesson_id}/slides/{slide_id}", tags=["listening"])
 
@@ -51,6 +57,15 @@ def get_transcriber(request: Request) -> Transcriber:
 
 def get_listen_limiter(request: Request) -> AiRateLimiter:
     return request.app.state.listen_limiter
+
+
+async def record_transcription(request: Request, ledger: UsageLedger, audio_bytes: int) -> None:
+    """One usage row per recording (size and estimated length only, never the audio or text)."""
+    seconds = recording_seconds(audio_bytes)
+    await ledger.record(
+        "transcribe", "openai", request.app.state.settings.openai_transcribe_model,
+        {"bytes": audio_bytes, "est_seconds": round(seconds, 1)}, per_minute(seconds, ledger.prices.transcribe_per_min),
+    )
 
 
 async def _read_audio(request: Request) -> tuple[bytes, str]:
@@ -83,6 +98,7 @@ async def listen(
     db: TeacherDatabase = Depends(get_teacher_database),
     transcriber: Transcriber = Depends(get_transcriber),
     limiter: AiRateLimiter = Depends(get_listen_limiter),
+    ledger: UsageLedger = Depends(get_usage_ledger),
 ) -> ListenResult:
     async with db.transaction() as conn:
         question = await conn.fetchval(
@@ -95,8 +111,10 @@ async def listen(
         raise NotFoundError(SLIDE_NOT_FOUND)
     audio, mime = await _read_audio(request)
     limiter.check(db.teacher.id)
+    await ledger.check()
     expected = [str(a) for a in (question.get("expected_answers") or []) if str(a).strip()][:20]
     heard = await transcriber.transcribe(audio, mime, expected)
+    await record_transcription(request, ledger, len(audio))
     extra = {"hint": question.get("hint"), "simpler_question": question.get("simpler_question")}
     if not heard:
         return ListenResult(result="silent", heard="", **extra)
