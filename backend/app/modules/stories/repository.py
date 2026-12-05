@@ -295,3 +295,14 @@ class StoryRepository:
         return result == "DELETE 1"
 
 
+
+
+async def missing_stories(db: TeacherDatabase, ids: set[UUID]) -> set[UUID]:
+    """J-13: stories a slide points at that are not this teacher's (RLS + teacher filter)."""
+    if not ids:
+        return set()
+    async with db.transaction() as conn:
+        rows = await conn.fetch(
+            "select id from public.stories where id = any($1::uuid[]) and teacher_id = $2", list(ids), db.teacher.id
+        )
+    return ids - {r["id"] for r in rows}

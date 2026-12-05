@@ -7,7 +7,7 @@ import asyncpg
 
 from app.modules.assets.repository import missing_assets
 from app.modules.lessons.service import LESSON_NOT_FOUND
-from app.modules.pages.layout import Layout, layout_assets
+from app.modules.pages.layout import Layout, layout_assets, layout_stories
 from app.modules.slides.repository import SlideRepository
 from app.modules.slides.schemas import (
     MAX_SLIDES,
@@ -16,6 +16,7 @@ from app.modules.slides.schemas import (
     SlideOut,
     SlideUpdate,
 )
+from app.modules.stories.repository import missing_stories
 from app.shared.errors.exceptions import NotFoundError, ValidationFailedError
 
 SLIDE_NOT_FOUND = "الشريحة غير موجودة"
@@ -30,6 +31,10 @@ class SlideService:
             raise ValidationFailedError(
                 "فيه صورة أو مقطع في الشريحة غير موجود في ملفاتك",
                 details=[{"field": "layout", "type": "unknown_asset"}],
+            )
+        if await missing_stories(self._repo.db, layout_stories(layout)):
+            raise ValidationFailedError(
+                "الحكاية في الشريحة غير موجودة في حكاياتك", details=[{"field": "layout", "type": "unknown_story"}]
             )
 
     @staticmethod

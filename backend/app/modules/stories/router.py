@@ -16,7 +16,7 @@ from pydantic import ValidationError as PydanticValidationError
 
 from app.database.rls_session import TeacherDatabase, get_teacher_database
 from app.modules.assets.repository import missing_assets
-from app.modules.pages.layout import Layout, layout_assets
+from app.modules.pages.layout import Layout, layout_assets, layout_stories
 from app.modules.stories.repository import StoryRepository
 from app.modules.stories.schemas import (
     MAX_CUES,
@@ -59,6 +59,11 @@ async def _detail(repo: StoryRepository, story_id: UUID) -> StoryDetail:
     if row is None:
         raise NotFoundError(STORY_NOT_FOUND)
     return StoryDetail(**row)
+
+
+def _no_story_in_story(layout: Layout | None) -> None:
+    if layout_stories(layout):
+        raise ValidationFailedError("ما ينفع نحط حكاية داخل حكاية", details=[{"field": "layout", "type": "story_in_story"}])
 
 
 async def _check_assets(repo: StoryRepository, wanted: dict[UUID, str], field: str) -> None:
@@ -210,6 +215,7 @@ async def add_scene(story_id: UUID, data: SceneCreate, repo: StoryRepository = D
     await _animated(repo, story_id)
     if await repo.scene_count(story_id) >= MAX_SCENES:
         raise ValidationFailedError(f"الحد {MAX_SCENES} مشهداً", details=[{"field": "scenes", "type": "too_many"}])
+    _no_story_in_story(data.layout)
     await _check_assets(repo, layout_assets(data.layout), "layout")
     await _check_paths(repo, story_id, data.next_scene_id, data.interaction, None)
     row = await repo.insert_scene(
@@ -239,6 +245,7 @@ async def update_scene(
     values: dict[str, Any] = {}
     fields = data.model_fields_set
     if "layout" in fields and data.layout is not None:
+        _no_story_in_story(data.layout)
         await _check_assets(repo, layout_assets(data.layout), "layout")
         values["layout"] = _dump_layout(data.layout)
     if "narration" in fields:
