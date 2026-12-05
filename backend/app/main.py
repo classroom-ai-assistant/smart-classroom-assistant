@@ -19,6 +19,7 @@ from app.modules.activities.router import router as activities_router
 from app.modules.assets.router import router as assets_router
 from app.modules.ai.client import GeminiClient
 from app.modules.ai.deps import AiRateLimiter
+from app.modules.games.router import router as games_router
 from app.modules.health.router import router as health_router
 from app.modules.images.client import PixabayClient
 from app.modules.images.router import router as images_router
@@ -187,6 +188,7 @@ def create_app(settings: Settings | None = None, *, connect_db: bool = True) -> 
     app.include_router(slides_router)
     app.include_router(stickers_router)
     app.include_router(images_router)
+    app.include_router(games_router)
     return app
 
 
