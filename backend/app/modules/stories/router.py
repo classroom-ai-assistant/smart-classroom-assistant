@@ -11,12 +11,14 @@ from typing import Any
 from uuid import UUID
 
 import asyncpg
+from pydantic import ValidationError as PydanticValidationError
 from fastapi import APIRouter, Depends, Query, Response, status
 
 from app.database.rls_session import TeacherDatabase, get_teacher_database
 from app.modules.assets.repository import missing_assets
 from app.modules.pages.layout import Layout, layout_assets
 from app.modules.stories.repository import StoryRepository
+from app.modules.stories.story_prompts import StoryPlan
 from app.modules.stories.schemas import (
     MAX_CUES,
     MAX_SCENES,
@@ -64,6 +66,16 @@ def _dump_layout(layout: Layout) -> dict[str, Any]:
     return layout.model_dump(mode="json", exclude_none=True)
 
 
+def _bible(raw: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The story plan (J-8), checked against its shape; nothing else is stored there."""
+    if raw is None:
+        return None
+    try:
+        return StoryPlan.model_validate(raw).model_dump(mode="json")
+    except PydanticValidationError as exc:
+        raise ValidationFailedError("خطة الحكاية غير صالحة", details=[{"field": "bible", "type": "invalid"}]) from exc
+
+
 def _dump(model: Any) -> Any:
     return None if model is None else model.model_dump(mode="json", exclude_none=True)
 
@@ -84,7 +96,11 @@ async def list_stories(
 @router.post("", response_model=StoryDetail, status_code=status.HTTP_201_CREATED, summary="New story (draft)")
 async def create_story(data: StoryCreate, repo: StoryRepository = Depends(get_repo)) -> StoryDetail:
     story_id = await repo.create(
-        {**data.model_dump(exclude={"closing_questions"}), "closing_questions": [_dump(q) for q in data.closing_questions]}
+        {
+            **data.model_dump(exclude={"closing_questions", "bible"}),
+            "closing_questions": [_dump(q) for q in data.closing_questions],
+            "bible": _bible(data.bible),
+        }
     )
     return await _detail(repo, story_id)
 
@@ -110,6 +126,8 @@ async def update_story(story_id: UUID, data: StoryUpdate, repo: StoryRepository 
         await _check_assets(repo, {values["cover_asset_id"]: "image"}, "cover_asset_id")
     if "closing_questions" in values:
         values["closing_questions"] = [_dump(q) for q in data.closing_questions or []]
+    if "bible" in values:
+        values["bible"] = _bible(data.bible)
     await repo.update(story_id, values)
     return await _detail(repo, story_id)
 
