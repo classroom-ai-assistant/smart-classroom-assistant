@@ -9,7 +9,12 @@ from fastapi import APIRouter, Depends
 from app.core.security import CurrentTeacher, get_current_teacher
 from app.database.rls_session import TeacherDatabase, get_teacher_database
 from app.modules.teachers.repository import TeacherRepository, TeacherRepositoryProtocol
-from app.modules.teachers.schemas import KidsModePinSet, ProfileOut, ProfileUpdate, SettingsUpdate
+from app.modules.teachers.schemas import (
+    KidsModePinSet,
+    ProfileOut,
+    ProfileUpdate,
+    SettingsUpdate,
+)
 from app.modules.teachers.service import TeacherService
 
 router = APIRouter(prefix="/api/v1/me", tags=["teacher account"])

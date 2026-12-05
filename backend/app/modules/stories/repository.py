@@ -4,7 +4,6 @@ are a second guard). Scene positions stay contiguous 0..n-1."""
 from typing import Any
 from uuid import UUID
 
-
 from app.database.rls_session import TeacherDatabase
 
 SUMMARY = """

@@ -11,14 +11,13 @@ from typing import Any
 from uuid import UUID
 
 import asyncpg
-from pydantic import ValidationError as PydanticValidationError
 from fastapi import APIRouter, Depends, Query, Response, status
+from pydantic import ValidationError as PydanticValidationError
 
 from app.database.rls_session import TeacherDatabase, get_teacher_database
 from app.modules.assets.repository import missing_assets
 from app.modules.pages.layout import Layout, layout_assets
 from app.modules.stories.repository import StoryRepository
-from app.modules.stories.story_prompts import StoryPlan
 from app.modules.stories.schemas import (
     MAX_CUES,
     MAX_SCENES,
@@ -35,7 +34,12 @@ from app.modules.stories.schemas import (
     StorySummary,
     StoryUpdate,
 )
-from app.shared.errors.exceptions import ConflictError, NotFoundError, ValidationFailedError
+from app.modules.stories.story_prompts import StoryPlan
+from app.shared.errors.exceptions import (
+    ConflictError,
+    NotFoundError,
+    ValidationFailedError,
+)
 
 router = APIRouter(prefix="/api/v1/stories", tags=["stories"])
 

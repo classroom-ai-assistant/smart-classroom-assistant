@@ -7,7 +7,11 @@ from uuid import UUID
 
 from app.modules.pages.layout import Layout
 from app.modules.saved_slides.repository import SavedSlideRepository
-from app.modules.saved_slides.schemas import InsertSavedSlide, SavedSlideList, SavedSlideOut
+from app.modules.saved_slides.schemas import (
+    InsertSavedSlide,
+    SavedSlideList,
+    SavedSlideOut,
+)
 from app.modules.slides.schemas import SlideCreate, SlideOut, SlideQuestion
 from app.modules.slides.service import SLIDE_NOT_FOUND, SlideService
 from app.shared.errors.exceptions import NotFoundError

@@ -168,14 +168,38 @@ def plan_text(plan: StoryPlan) -> str:
     )
 
 
+# J-7: the app's own characters (decision Q-4). Same id in every scene keeps a character's look.
+CHARACTER_LIBRARY = {
+    "arnoub": "أرنب أبيض بشال",
+    "dobdoub": "دب بني صغير",
+    "qotqot": "قطة بنفسجية",
+    "boumah": "بومة خضراء حكيمة",
+    "layan": "بنت صغيرة",
+    "fahad": "ولد صغير",
+}
+
+
+def characters_rule() -> str:
+    lib = "، ".join(f"{k} ({v})" for k, v in CHARACTER_LIBRARY.items())
+    return (
+        "- الشخصيات الرئيسية ارسمها بعنصر character من مكتبة التطبيق: "
+        '{"id","type":"character","character","expression","pose","flip","x","y","w","h","z"}. '
+        f"character واحد من: {lib}. اختر لكل شخصية في الخطة أقرب شخصية من المكتبة واستخدم نفس الاختيار في كل المشاهد. "
+        "expression واحد من: happy, sad, surprised, thinking, talking (talking للي يتكلم في المشهد). "
+        "pose واحد من: stand, wave, jump. flip=true لما تلتفت لليسار. الحجم تقريباً w=22 h=40. "
+        "للأشياء الثانوية والديكور استخدم sticker.\n"
+    )
+
+
 def scenes_prompt(plan: StoryPlan, age_group: str, options: StoryOptions | None) -> str:
     return (
         plan_text(plan)
         + personalisation(age_group, options)
         + f"اكتب المشاهد الـ {len(plan.beats)} بالترتيب حسب الخطة، بنفس الشخصيات وأسمائها وأشكالها في كل مشهد.\n"
         "قواعد المشهد:\n"
-        "- layout بنفس قواعد التصميم، الشخصيات ملصقات (sticker) كبيرة عليها animation مناسبة "
-        "(bounce أو wiggle للكلام، slide_left أو slide_right للدخول)، ونص قصير جداً أو بدون نص.\n"
+        "- layout بنفس قواعد التصميم، والشخصيات عليها animation مناسبة (slide_left أو slide_right للدخول)، ونص قصير جداً أو بدون نص.\n"
+        + characters_rule()
+        + 
         "- لا تضع خلفية صورة في layout؛ اكتب بدلاً منها background_query: كلمات إنجليزية قصيرة لصورة خلفية كرتونية "
         "(مثل: \"cartoon forest background\").\n"
         f"- effect لجو المشهد واحد من: {', '.join(EFFECTS)}، ويناسب الحدث (مطر لما تمطر، لمعة للفرح أو السحر، none للعادي).\n"

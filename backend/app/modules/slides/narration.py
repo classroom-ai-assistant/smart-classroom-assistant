@@ -38,7 +38,11 @@ from app.modules.lessons.service import LESSON_NOT_FOUND
 from app.modules.slides.repository import SlideRepository
 from app.modules.slides.schemas import SlideOut
 from app.modules.stickers.catalog import catalog
-from app.shared.errors.exceptions import AiFailedError, NotFoundError, ValidationFailedError
+from app.shared.errors.exceptions import (
+    AiFailedError,
+    NotFoundError,
+    ValidationFailedError,
+)
 
 logger = logging.getLogger("app.ai")
 

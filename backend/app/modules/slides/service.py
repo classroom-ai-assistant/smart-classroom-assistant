@@ -9,7 +9,13 @@ from app.modules.assets.repository import missing_assets
 from app.modules.lessons.service import LESSON_NOT_FOUND
 from app.modules.pages.layout import Layout, layout_assets
 from app.modules.slides.repository import SlideRepository
-from app.modules.slides.schemas import MAX_SLIDES, SlideCreate, SlideOrder, SlideOut, SlideUpdate
+from app.modules.slides.schemas import (
+    MAX_SLIDES,
+    SlideCreate,
+    SlideOrder,
+    SlideOut,
+    SlideUpdate,
+)
 from app.shared.errors.exceptions import NotFoundError, ValidationFailedError
 
 SLIDE_NOT_FOUND = "الشريحة غير موجودة"
