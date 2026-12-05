@@ -30,6 +30,9 @@ from app.modules.slides.ai import clean_slide
 from app.modules.slides.design_prompts import design_rules
 from app.modules.slides.narration import PAUSE, clean_pauses
 from app.modules.stories.schemas import EFFECTS, ClosingQuestion, Interaction
+
+CAMERAS = ("none", "zoom_in", "zoom_out", "pan_left", "pan_right")
+TRANSITIONS_STAGE = ("none", "fade", "page_turn", "slide")
 from app.modules.stories.story_prompts import (
     PLAN_SCHEMA,
         StoryOptions,
@@ -78,6 +81,8 @@ class SceneDraft(BaseModel):
     narration: str | None
     effect: str
     interaction: Interaction | None
+    camera: str = "none"
+    transition: str = "fade"
     background_query: str | None  # English words for the free image search
 
 
@@ -163,7 +168,12 @@ def clean_scene(raw: Any) -> SceneDraft | None:
             interaction = None
     query = str(raw.get("background_query") or "").strip()[:80] or None
     effect = raw.get("effect") if raw.get("effect") in EFFECTS else "none"
-    return SceneDraft(layout=layout, narration=narration, effect=effect, interaction=interaction, background_query=query)
+    camera = raw.get("camera") if raw.get("camera") in CAMERAS else "none"
+    transition = raw.get("transition") if raw.get("transition") in TRANSITIONS_STAGE else "fade"
+    return SceneDraft(
+        layout=layout, narration=narration, effect=effect, interaction=interaction, background_query=query,
+        camera=camera, transition=transition,
+    )
 
 
 def clean_plan(raw: Any, scenes: int) -> StoryPlan | None:

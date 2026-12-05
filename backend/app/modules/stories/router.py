@@ -208,6 +208,9 @@ async def add_scene(story_id: UUID, data: SceneCreate, repo: StoryRepository = D
             "narration": data.narration or None,
             "effect": data.effect,
             "interaction": _dump(data.interaction),
+            "camera": data.camera,
+            "transition": data.transition,
+            "beats": [b.model_dump() for b in data.beats],
         },
     )
     if row is None:
@@ -230,6 +233,11 @@ async def update_scene(
         values["effect"] = data.effect
     if "interaction" in fields:
         values["interaction"] = _dump(data.interaction)
+    for name in ("camera", "transition"):
+        if name in fields:
+            values[name] = getattr(data, name)
+    if "beats" in fields and data.beats is not None:
+        values["beats"] = [b.model_dump() for b in data.beats]
     row = await repo.update_scene(story_id, scene_id, values)
     if row is None:
         raise NotFoundError(SCENE_NOT_FOUND)
