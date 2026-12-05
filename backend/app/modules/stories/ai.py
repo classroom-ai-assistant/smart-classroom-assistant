@@ -337,3 +337,93 @@ async def suggest_closing_questions(
         if questions:
             return SuggestedQuestions(closing_questions=questions)
     raise AiFailedError()
+
+
+# ------------------------------------------------------------------ J-13
+ActivityKind = Literal["art", "movement", "talk", "game", "craft", "music"]
+
+
+class Activity(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+    kind: ActivityKind
+    minutes: int = Field(ge=3, le=30)
+    materials: list[str] = Field(default_factory=list, max_length=6)
+    steps: list[str] = Field(min_length=1, max_length=5)
+
+
+class SuggestedActivities(BaseModel):
+    activities: list[Activity]
+
+
+ACTIVITIES_SCHEMA: dict[str, Any] = {
+    "type": "object", "additionalProperties": False, "required": ["activities"],
+    "properties": {"activities": {"type": "array", "items": {
+        "type": "object", "additionalProperties": False, "required": ["title", "kind", "minutes", "materials", "steps"],
+        "properties": {
+            "title": {"type": "string"}, "kind": {"type": "string", "enum": list(ActivityKind.__args__)},  # type: ignore[attr-defined]
+            "minutes": {"type": "integer"}, "materials": {"type": "array", "items": {"type": "string"}},
+            "steps": {"type": "array", "items": {"type": "string"}},
+        },
+    }}},
+}
+
+
+def clean_activities(raw: Any) -> list[Activity]:
+    out: list[Activity] = []
+    for a in (raw.get("activities") if isinstance(raw, dict) else None) or []:
+        if not isinstance(a, dict):
+            continue
+        try:
+            out.append(Activity(
+                title=str(a.get("title") or "").strip()[:80],
+                kind=a.get("kind") if a.get("kind") in ActivityKind.__args__ else "talk",  # type: ignore[attr-defined]
+                minutes=min(30, max(3, int(a.get("minutes") or 10))),
+                materials=[str(m).strip()[:60] for m in (a.get("materials") or [])[:6] if str(m).strip()],
+                steps=[str(x).strip()[:200] for x in (a.get("steps") or [])[:5] if str(x).strip()],
+            ))
+        except (ValidationError, ValueError, TypeError):
+            continue
+    return out[:4]
+
+
+@router.post(
+    "/{story_id}/activities/suggest",
+    response_model=SuggestedActivities,
+    summary="AI suggests classroom activities linked to the story (draft, not saved)",
+)
+async def suggest_activities(
+    story_id: UUID,
+    db: TeacherDatabase = Depends(get_teacher_database),
+    writer: StoryWriter = Depends(get_story_writer),
+    limiter: AiRateLimiter = Depends(get_ai_limiter),
+) -> SuggestedActivities:
+    async with db.transaction() as conn:
+        story = await conn.fetchrow(
+            "select title, moral, age_group::text as age_group, bible from public.stories where id = $1 and teacher_id = $2",
+            story_id, db.teacher.id,
+        )
+    if story is None:
+        raise NotFoundError("الحكاية غير موجودة")
+    limiter.check(db.teacher.id)
+    bible = story["bible"] if isinstance(story["bible"], dict) else {}
+    goals = "، ".join(str(g) for g in bible.get("learning_goals") or [])
+    cast = "، ".join(str(c.get("name")) for c in bible.get("characters") or [] if isinstance(c, dict))
+    prompt = (
+        f"حكاية للأطفال بعنوان <<<{story['title']}>>>"
+        + (f"، قيمتها <<<{story['moral']}>>>" if story["moral"] else "")
+        + (f"، أهدافها: <<<{goals}>>>" if goals else "")
+        + (f"، شخصياتها: <<<{cast}>>>" if cast else "")
+        + ".\nاقترح 3 أنشطة صفية قصيرة بعد الحكاية تربط القيمة بحياة الطفل، متنوعة بين: art (رسم وتلوين)، movement (حركة)، "
+        "talk (حوار)، game (لعبة)، craft (عمل يدوي)، music (أنشودة). مواد بسيطة موجودة في الروضة، وخطوات قصيرة جداً، "
+        "وآمنة (بدون أدوات حادة أو أشياء صغيرة تنبلع).\n"
+        'أجب بالشكل: {"activities": [{"title": "...", "kind": "art", "minutes": 10, "materials": ["..."], "steps": ["..."]}]}'
+    )
+    for _ in range(2):
+        try:
+            raw = await writer.json(prompts.system_prompt(story["age_group"]), prompt, task="activities", schema=ACTIVITIES_SCHEMA, name="activities")
+        except AiReplyFormatError:
+            continue
+        activities = clean_activities(raw)
+        if activities:
+            return SuggestedActivities(activities=activities)
+    raise AiFailedError()
