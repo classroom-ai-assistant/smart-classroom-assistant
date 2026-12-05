@@ -64,7 +64,7 @@ def test_live_session_mints_secret_with_instructions(db_client, teacher):
     r = db_client.post(f"/api/v1/lessons/{lid}/live-session?slide_id={sid}", headers=h)
     assert r.status_code == 200, r.text
     assert r.json() == {"client_secret": "ek_test", "expires_at": 1890000000, "model": "gpt-realtime-2.1-mini",
-                        "voice": "marin", "calls_url": CALLS_URL}
+                        "voice": "marin", "calls_url": CALLS_URL, "max_seconds": 180, "idle_seconds": 25}
     req = seen[0]
     assert str(req.url) == "https://api.openai.com/v1/realtime/client_secrets"
     assert req.headers["authorization"] == "Bearer sk-test-not-real"

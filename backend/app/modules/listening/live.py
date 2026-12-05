@@ -24,6 +24,7 @@ from app.modules.ai.prompts import AGE_LABELS
 from app.modules.lessons.service import LESSON_NOT_FOUND
 from app.modules.slides.narration import PAUSE, STYLES, _sticker_labels, describe_slide
 from app.modules.slides.service import SLIDE_NOT_FOUND
+from app.modules.usage.ledger import UsageLedger, get_usage_ledger
 from app.shared.errors.exceptions import (
     AiBusyError,
     AiFailedError,
@@ -48,6 +49,9 @@ class LiveSession(BaseModel):
     model: str
     voice: str
     calls_url: str  # where the browser POSTs its SDP offer
+    # J-3 / Q-5: the browser ends the call after max_seconds, or after idle_seconds with nobody speaking.
+    max_seconds: int = 180
+    idle_seconds: int = 25
 
 
 class LiveConfig(BaseModel):
@@ -155,17 +159,27 @@ def _log(response: httpx.Response) -> None:
 @router.post("/live-session", response_model=LiveSession, summary="Start a live voice call with the robot (short-lived secret)")
 async def start_live_session(
     lesson_id: UUID,
+    request: Request,
     slide_id: UUID | None = None,
     db: TeacherDatabase = Depends(get_teacher_database),
     config: LiveConfig = Depends(get_live_config),
     http: httpx.AsyncClient = Depends(get_live_http),
     limiter: AiRateLimiter = Depends(get_live_limiter),
+    ledger: UsageLedger = Depends(get_usage_ledger),
 ) -> LiveSession:
     lesson, robot, slides, current = await _context(db, lesson_id, slide_id)
     limiter.check(db.teacher.id)
-    session = await mint_live_session(config, http, live_instructions(lesson, robot, slides, current))
+    await ledger.check()
+    session = with_limits(await mint_live_session(config, http, live_instructions(lesson, robot, slides, current)), request)
     logger.info("openai realtime secret ok model=%s slides=%s", config.model, len(slides))
     return session
+
+
+def with_limits(session: LiveSession, request: Request) -> LiveSession:
+    settings = request.app.state.settings
+    return session.model_copy(update={
+        "max_seconds": int(settings.live_call_max_seconds), "idle_seconds": int(settings.live_call_idle_seconds)
+    })
 
 
 async def mint_live_session(config: LiveConfig, http: httpx.AsyncClient, instructions: str) -> LiveSession:

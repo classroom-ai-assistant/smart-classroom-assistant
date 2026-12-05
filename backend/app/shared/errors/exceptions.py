@@ -80,6 +80,14 @@ class AiBusyError(AppError):
     message = "خدمة الذكاء عليها ضغط الحين، حاولي بعد دقيقة"
 
 
+class AiBudgetExceededError(AppError):
+    """The month's estimated OpenAI spend reached AI_BUDGET_USD (J-3)."""
+
+    status_code = 429
+    code = "ai_budget_exceeded"
+    message = "رصيد الذكاء الاصطناعي لهالشهر خلص. الحكايات اللي صوتها جاهز تشتغل عادي"
+
+
 class TooManyAttemptsError(AppError):
     status_code = 429
     code = "too_many_attempts"

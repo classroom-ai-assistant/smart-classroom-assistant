@@ -16,37 +16,42 @@ from app.core.logging import configure_logging, log_requests
 from app.core.security import TokenVerifier, build_jwks_resolver
 from app.database.connection import create_pool
 from app.modules.activities.router import router as activities_router
-from app.modules.assets.router import router as assets_router
 from app.modules.ai.client import GeminiClient
 from app.modules.ai.deps import AiRateLimiter
+from app.modules.assets.router import router as assets_router
 from app.modules.games.router import router as games_router
 from app.modules.health.router import router as health_router
-from app.modules.images.client import PixabayClient
-from app.modules.images.router import router as images_router
-from app.modules.lessons.router import router as lessons_router
-from app.modules.saved_pages.router import router as saved_pages_router
-from app.modules.saved_slides.router import router as saved_slides_router
-from app.modules.slides.ai import router as slides_ai_router
-from app.modules.slides.narration import router as narration_router
-from app.modules.listening.client import OpenAiTranscriber
 from app.modules.images.ai_cover import OpenAiImageGenerator
 from app.modules.images.ai_cover import draft_router as draft_cover_router
 from app.modules.images.ai_cover import router as cover_router
+from app.modules.images.client import PixabayClient
+from app.modules.images.router import router as images_router
+from app.modules.lessons.router import router as lessons_router
 from app.modules.listening.ask import router as ask_router
+from app.modules.listening.client import OpenAiTranscriber
 from app.modules.listening.live import LiveConfig
 from app.modules.listening.live import router as live_router
 from app.modules.listening.router import router as listening_router
+from app.modules.saved_pages.router import router as saved_pages_router
+from app.modules.saved_slides.router import router as saved_slides_router
 from app.modules.sessions.router import PinGuard
+from app.modules.sessions.router import router as sessions_router
+from app.modules.slides.ai import router as slides_ai_router
+from app.modules.slides.narration import router as narration_router
+from app.modules.slides.router import router as slides_router
+from app.modules.speech.client import (
+    FallbackSpeechClient,
+    GeminiSpeechClient,
+    OpenAiSpeechClient,
+)
+from app.modules.speech.router import router as speech_router
+from app.modules.stickers.router import router as stickers_router
 from app.modules.stories.ai import router as stories_ai_router
 from app.modules.stories.live import router as stories_live_router
 from app.modules.stories.router import router as stories_router
-from app.modules.sessions.router import router as sessions_router
-from app.modules.slides.router import router as slides_router
-from app.modules.speech.client import FallbackSpeechClient, GeminiSpeechClient, OpenAiSpeechClient
-from app.modules.speech.router import router as speech_router
-from app.modules.stickers.router import router as stickers_router
 from app.modules.suggestions.router import router as suggestions_router
 from app.modules.teachers.router import router as teachers_router
+from app.modules.usage.router import router as usage_router
 from app.shared.errors.handlers import register_error_handlers
 
 
@@ -73,7 +78,8 @@ def create_app(settings: Settings | None = None, *, connect_db: bool = True) -> 
             if settings.openai_api_key is not None:
                 tts_http = httpx.AsyncClient(timeout=40)
                 voices.append(("openai", OpenAiSpeechClient(
-                    settings.openai_api_key.get_secret_value(), settings.openai_tts_model, settings.openai_tts_voice, tts_http
+                    settings.openai_api_key.get_secret_value(), settings.openai_tts_model, settings.openai_tts_voice, tts_http,
+                    fmt=settings.openai_tts_format,
                 )))
             if ai_http is not None:
                 voices.append(("gemini", GeminiSpeechClient(
@@ -171,6 +177,7 @@ def create_app(settings: Settings | None = None, *, connect_db: bool = True) -> 
     app.include_router(activities_router)
     app.include_router(suggestions_router)
     app.include_router(speech_router)
+    app.include_router(usage_router)
     app.include_router(assets_router)
     app.include_router(saved_pages_router)
     app.include_router(saved_slides_router)

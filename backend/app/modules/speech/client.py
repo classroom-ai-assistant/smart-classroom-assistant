@@ -14,7 +14,13 @@ from typing import Protocol
 import httpx
 
 from app.modules.ai.client import API_BASE
-from app.shared.errors.exceptions import AiBusyError, AiFailedError, AiRateLimitedError, AiRejectedError
+from app.shared.errors.exceptions import (
+    AiBudgetExceededError,
+    AiBusyError,
+    AiFailedError,
+    AiRateLimitedError,
+    AiRejectedError,
+)
 
 logger = logging.getLogger("app.speech")
 
@@ -29,6 +35,15 @@ DEFAULT_STYLE = "بصوت دافئ ومرح وواضح، وببطء مناسب �
 
 class SpeechClient(Protocol):
     async def synthesize(self, text: str, voice: str) -> bytes: ...
+
+
+def media_type_of(audio: bytes) -> str:
+    """WAV (Gemini, or OpenAI in wav mode) or MP3 (OpenAI default)."""
+    return "audio/wav" if audio[:4] == b"RIFF" else "audio/mpeg"
+
+
+def looks_like_mp3(audio: bytes) -> bool:
+    return len(audio) >= 64 and (audio[:3] == b"ID3" or (audio[0] == 0xFF and (audio[1] & 0xE0) == 0xE0))
 
 
 def pcm_to_wav(pcm: bytes, rate: int = SAMPLE_RATE) -> bytes:
@@ -131,11 +146,12 @@ class OpenAiSpeechClient:
     """The robot's main voice (OpenAI TTS, the provider Lama pays for). The
     six voices in the settings map to six different OpenAI voices."""
 
-    def __init__(self, api_key: str, model: str, voice: str, http: httpx.AsyncClient) -> None:
+    def __init__(self, api_key: str, model: str, voice: str, http: httpx.AsyncClient, fmt: str = "wav") -> None:
         self._api_key = api_key
         self._model = model
         self._voice = voice
         self._http = http
+        self._format = fmt
 
     async def synthesize(self, text: str, voice: str) -> bytes:
         body = {
@@ -143,7 +159,7 @@ class OpenAiSpeechClient:
             "input": text,
             "voice": OPENAI_VOICES.get(voice, self._voice),
             "instructions": OPENAI_STYLE,
-            "response_format": "wav",
+            "response_format": self._format,
         }
         try:
             response = await self._http.post(
@@ -167,7 +183,8 @@ class OpenAiSpeechClient:
                 raise AiBusyError()
             raise AiFailedError("تعذّر تجهيز الصوت الآن، حاولي مرة أخرى")
         audio = response.content
-        if audio[:4] != b"RIFF":
+        valid = audio[:4] == b"RIFF" if self._format == "wav" else looks_like_mp3(audio)
+        if not valid:
             raise AiFailedError("تعذّر تجهيز الصوت الآن، حاولي مرة أخرى")
         return audio
 
@@ -183,12 +200,20 @@ class FallbackSpeechClient:
         self._resting: dict[str, float] = {}
 
     async def synthesize(self, text: str, voice: str) -> bytes:
+        return (await self.synthesize_tracked(text, voice))[0]
+
+    async def synthesize_tracked(self, text: str, voice: str, skip: frozenset[str] = frozenset()) -> tuple[bytes, str]:
+        """Like synthesize, and says which provider answered. `skip` leaves providers out
+        (e.g. "openai" once the month's budget is used)."""
+        allowed = [c for c in self._clients if c[0] not in skip]
+        if not allowed:
+            raise AiBudgetExceededError() if "openai" in skip else AiBusyError()
         last: Exception | None = None
         now = time.monotonic()
-        candidates = [c for c in self._clients if self._resting.get(c[0], 0) <= now] or self._clients
+        candidates = [c for c in allowed if self._resting.get(c[0], 0) <= now] or allowed
         for name, client in candidates:
             try:
-                return await client.synthesize(text, voice)
+                return await client.synthesize(text, voice), name
             except AiRateLimitedError as exc:
                 self._resting[name] = time.monotonic() + self.COOLDOWN_SECONDS
                 logger.warning("tts provider %s out of quota; using the next one", name)

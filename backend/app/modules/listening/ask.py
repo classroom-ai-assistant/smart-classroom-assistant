@@ -21,10 +21,19 @@ from app.modules.ai import prompts
 from app.modules.ai.client import AiClient, AiReplyFormatError
 from app.modules.ai.deps import AiRateLimiter, get_ai_client
 from app.modules.lessons.service import LESSON_NOT_FOUND
-from app.modules.listening.router import _read_audio, get_transcriber
+from app.modules.listening.router import (
+    _read_audio,
+    get_transcriber,
+    record_transcription,
+)
 from app.modules.slides.narration import STYLES, _sticker_labels, describe_slide
 from app.modules.slides.service import SLIDE_NOT_FOUND
-from app.shared.errors.exceptions import AiFailedError, NotFoundError, ValidationFailedError
+from app.modules.usage.ledger import UsageLedger, get_usage_ledger
+from app.shared.errors.exceptions import (
+    AiFailedError,
+    NotFoundError,
+    ValidationFailedError,
+)
 
 router = APIRouter(prefix="/api/v1/lessons/{lesson_id}", tags=["listening"])
 
@@ -111,12 +120,15 @@ async def ask_robot(
     db: TeacherDatabase = Depends(get_teacher_database),
     ai: AiClient = Depends(get_ai_client),
     limiter: AiRateLimiter = Depends(get_ask_limiter),
+    ledger: UsageLedger = Depends(get_usage_ledger),
 ) -> AskResult:
     lesson, robot, slide = await _context(db, lesson_id, slide_id)
     text, audio = await _question_from(request)
     limiter.check(db.teacher.id)
     if audio is not None:
+        await ledger.check()
         text = await get_transcriber(request).transcribe(audio[0], audio[1], [])
+        await record_transcription(request, ledger, len(audio[0]))
     question = " ".join((text or "").split())[:300]
     if not question:
         return AskResult(heard="", answer=None)

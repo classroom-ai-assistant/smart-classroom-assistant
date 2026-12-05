@@ -11,7 +11,9 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 from app.core.security import CurrentTeacher, get_current_teacher
 from app.modules.ai.deps import AiRateLimiter
 from app.modules.slides.narration import PAUSE
-from app.modules.speech.client import VOICES, SpeechClient
+from app.modules.speech.client import VOICES, SpeechClient, media_type_of
+from app.modules.usage.ledger import UsageLedger, get_usage_ledger
+from app.modules.usage.prices import per_minute, speech_seconds
 from app.shared.errors.exceptions import AiUnavailableError
 
 router = APIRouter(prefix="/api/v1/speech", tags=["speech"])
@@ -80,15 +82,17 @@ def get_speech_cache(request: Request) -> SpeechCache:
 @router.post(
     "",
     response_class=Response,
-    responses={200: {"content": {"audio/wav": {}}}},
-    summary="Text to speech in the robot's voice (WAV, not stored)",
+    responses={200: {"content": {"audio/mpeg": {}, "audio/wav": {}}}},
+    summary="Text to speech in the robot's voice (MP3 or WAV; the browser keeps it in the teacher's robot-speech folder)",
 )
 async def speak(
     data: SpeechRequest,
+    request: Request,
     teacher: CurrentTeacher = Depends(get_current_teacher),
     client: SpeechClient = Depends(get_speech_client),
     limiter: AiRateLimiter = Depends(get_speech_limiter),
     cache: SpeechCache = Depends(get_speech_cache),
+    ledger: UsageLedger = Depends(get_usage_ledger),
 ) -> Response:
     # The robot's stop marker is for the player, never read aloud.
     text = " ".join(data.text.replace(PAUSE, "، ").split()).strip(" ،") or "،"
@@ -96,6 +100,21 @@ async def speak(
     audio = cache.get(key)
     if audio is None:
         limiter.check(teacher.id)  # only new clips count against the hourly limit
-        audio = await client.synthesize(text, data.voice)
+        audio, provider = await _synthesize(client, ledger, text, data.voice)
         cache.put(key, audio)
-    return Response(content=audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+        settings = request.app.state.settings
+        seconds = speech_seconds(text)
+        cost = per_minute(seconds, ledger.prices.tts_per_min) if provider == "openai" else 0.0
+        model = settings.openai_tts_model if provider == "openai" else settings.gemini_tts_model
+        await ledger.record("speech", provider, model, {"chars": len(text), "est_seconds": round(seconds, 1)}, cost)
+    return Response(content=audio, media_type=media_type_of(audio), headers={"Cache-Control": "no-store"})
+
+
+async def _synthesize(client: SpeechClient, ledger: UsageLedger, text: str, voice: str) -> tuple[bytes, str]:
+    """OpenAI while the month's budget lasts, then only the other providers (if any)."""
+    tracked = getattr(client, "synthesize_tracked", None)
+    if tracked is None:  # a single provider (tests): the budget applies to it
+        await ledger.check()
+        return await client.synthesize(text, voice), "openai"
+    skip = frozenset() if await ledger.within_budget() else frozenset({"openai"})
+    return await tracked(text, voice, skip)

@@ -22,6 +22,7 @@ from app.core.security import CurrentTeacher, get_current_teacher
 from app.database.rls_session import TeacherDatabase, get_teacher_database
 from app.modules.ai.deps import AiRateLimiter
 from app.modules.lessons.service import LESSON_NOT_FOUND
+from app.modules.usage.ledger import UsageLedger, get_usage_ledger
 from app.shared.errors.exceptions import (
     AiBusyError,
     AiFailedError,
@@ -117,6 +118,11 @@ def cover_prompt(title: str, topic: str, age_group: str, notes: str | None) -> s
     )
 
 
+async def _record_cover(request: Request, ledger: UsageLedger) -> None:
+    settings = request.app.state.settings
+    await ledger.record("cover_image", "openai", settings.openai_image_model, {"images": 1, "quality": settings.openai_image_quality}, ledger.prices.cover)
+
+
 def get_image_generator(request: Request) -> ImageGenerator:
     gen = getattr(request.app.state, "image_generator", None)
     if gen is None:
@@ -136,10 +142,12 @@ def get_cover_limiter(request: Request) -> AiRateLimiter:
 )
 async def generate_cover(
     lesson_id: UUID,
+    request: Request,
     data: CoverRequest | None = None,
     db: TeacherDatabase = Depends(get_teacher_database),
     generator: ImageGenerator = Depends(get_image_generator),
     limiter: AiRateLimiter = Depends(get_cover_limiter),
+    ledger: UsageLedger = Depends(get_usage_ledger),
 ) -> Response:
     async with db.transaction() as conn:
         lesson = await conn.fetchrow(
@@ -150,8 +158,10 @@ async def generate_cover(
     if lesson is None:
         raise NotFoundError(LESSON_NOT_FOUND)
     limiter.check(db.teacher.id)
+    await ledger.check()
     notes = data.notes if data else None
     image = await generator.generate(cover_prompt(lesson["title"], lesson["topic"], lesson["age_group"], notes))
+    await _record_cover(request, ledger)
     return Response(content=image, media_type="image/webp", headers={"Cache-Control": "no-store"})
 
 
@@ -178,10 +188,14 @@ class DraftCoverRequest(BaseModel):
 )
 async def generate_draft_cover(
     data: DraftCoverRequest,
+    request: Request,
     teacher: CurrentTeacher = Depends(get_current_teacher),
     generator: ImageGenerator = Depends(get_image_generator),
     limiter: AiRateLimiter = Depends(get_cover_limiter),
+    ledger: UsageLedger = Depends(get_usage_ledger),
 ) -> Response:
     limiter.check(teacher.id)
+    await ledger.check()
     image = await generator.generate(cover_prompt(data.title, data.topic or data.title, data.age_group, data.notes))
+    await _record_cover(request, ledger)
     return Response(content=image, media_type="image/webp", headers={"Cache-Control": "no-store"})
