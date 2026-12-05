@@ -7,7 +7,7 @@ from uuid import uuid4
 import asyncpg
 import pytest
 
-from app.modules.games.catalog import embed_url
+from app.modules.games.catalog import embed_url, thumbnail_url
 from tests.db.fixtures import requires_db
 
 
@@ -19,6 +19,8 @@ def test_embed_url_is_built_for_wordwall_only():
     assert parse_qs(parts.query) == {"themeId": ["2"], "templateId": ["25"], "fontStackId": ["0"]}
     with pytest.raises(ValueError):
         embed_url("evil", "6b5c26b33bbc49349a0c8b4c4f61c5bd", 25, 2)
+    assert thumbnail_url("wordwall", "137d7ec872884b0b99d41d8c9c75f71b", "_26b") == \
+        "https://screens.cdn.wordwall.net/400/137d7ec872884b0b99d41d8c9c75f71b_26b"
 
 
 # ------------------------------------------------------------- API
@@ -49,6 +51,8 @@ def test_library_lists_the_17_games_in_order(db_client, headers):
     assert (first["title"], first["category"], first["category_label"]) == ("لعبة الصور", "memory", "الذاكرة")
     assert first["embed_url"].startswith("https://wordwall.net/ar/embed/6b5c26b33bbc49349a0c8b4c4f61c5bd?")
     assert "embed_key" not in first  # only the built URL leaves the server
+    assert first["thumbnail_url"] == "https://screens.cdn.wordwall.net/400/6b5c26b33bbc49349a0c8b4c4f61c5bd_2"
+    assert all(g["thumbnail_url"].startswith("https://screens.cdn.wordwall.net/400/") for g in body["items"])
     assert all(urlparse(g["embed_url"]).netloc == "wordwall.net" for g in body["items"])
     counts = {c["key"]: c["count"] for c in body["categories"]}
     assert counts == {"letters": 5, "numbers": 1, "colors": 1, "animals_food": 4, "memory": 1, "homeland": 2, "general": 3}
@@ -110,3 +114,10 @@ def test_bad_keys_are_rejected_by_the_database(migrated_dsn):
 
 def test_games_need_a_token(client):
     assert client.get("/api/v1/games").status_code == 401
+
+
+@pytest.mark.integration
+@requires_db
+def test_bad_thumb_suffix_is_rejected(migrated_dsn):
+    with pytest.raises(asyncpg.CheckViolationError):
+        _sql(migrated_dsn, "update public.games set thumb_suffix = '/../x' where sort_order = 1")

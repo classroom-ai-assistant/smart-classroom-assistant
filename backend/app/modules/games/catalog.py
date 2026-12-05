@@ -17,6 +17,7 @@ CATEGORIES: Final[dict[str, str]] = {
 }
 
 PROVIDER_ORIGINS: Final[dict[str, str]] = {"wordwall": "https://wordwall.net"}
+THUMB_ORIGIN: Final[str] = "https://screens.cdn.wordwall.net"
 
 
 def embed_url(provider: str, embed_key: str, template_id: int, theme_id: int) -> str:
@@ -27,3 +28,10 @@ def embed_url(provider: str, embed_key: str, template_id: int, theme_id: int) ->
         f"{PROVIDER_ORIGINS['wordwall']}/ar/embed/{embed_key}"
         f"?themeId={theme_id}&templateId={template_id}&fontStackId=0"
     )
+
+
+def thumbnail_url(provider: str, embed_key: str, thumb_suffix: str) -> str:
+    """Wordwall's own 400x300 preview picture of the activity."""
+    if provider != "wordwall":
+        raise ValueError(f"unknown game provider: {provider}")
+    return f"{THUMB_ORIGIN}/400/{embed_key}{thumb_suffix}"
