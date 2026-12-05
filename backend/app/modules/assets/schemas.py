@@ -5,7 +5,7 @@ from enum import StrEnum
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 BUCKET = "teacher-assets"
 
@@ -42,6 +42,16 @@ class AssetRegister(BaseModel):
     # Set when the picture came from the free image search: credit its author.
     source: Literal["upload", "library", "ai"] = "upload"
     attribution: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] | None = None
+    # J-14: provider details for library pictures (the licence follows from `source`).
+    source_ref: Annotated[str, StringConstraints(pattern=r"^pixabay:[0-9]{1,12}$")] | None = None
+    source_url: Annotated[str, StringConstraints(max_length=500, pattern=r"^https://(www\.)?pixabay\.com/")] | None = None
+    author: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None = None
+
+    @model_validator(mode="after")
+    def _library_only(self) -> "AssetRegister":
+        if self.source != "library" and (self.source_ref or self.source_url or self.author):
+            raise ValueError("provider details are for library pictures only")
+        return self
 
 
 class AssetOut(BaseModel):
@@ -55,6 +65,10 @@ class AssetOut(BaseModel):
     width: int | None
     height: int | None
     attribution: str | None
+    license: str = "own"
+    source_ref: str | None = None
+    source_url: str | None = None
+    author: str | None = None
     created_at: datetime
 
 

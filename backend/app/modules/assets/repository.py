@@ -7,9 +7,10 @@ from uuid import UUID
 from app.database.rls_session import TeacherDatabase
 from app.modules.assets.schemas import BUCKET
 
+# J-14: `license` is a generated column (own / pixabay / ai_generated, from `source`).
 COLUMNS = (
     "a.id, a.kind::text as kind, a.source::text as source, a.storage_path, a.file_name, a.mime_type, "
-    "a.size_bytes, a.width, a.height, a.attribution, a.created_at"
+    "a.size_bytes, a.width, a.height, a.attribution, a.license, a.source_ref, a.source_url, a.author, a.created_at"
 )
 
 
@@ -38,8 +39,9 @@ class AssetRepository:
             row = await conn.fetchrow(
                 f"""
                 insert into public.assets as a
-                  (teacher_id, kind, storage_path, file_name, mime_type, size_bytes, width, height, source, attribution)
-                values ($1, $2::public.asset_kind, $3, $4, $5, $6, $7, $8, $9::public.asset_source, $10)
+                  (teacher_id, kind, storage_path, file_name, mime_type, size_bytes, width, height, source, attribution,
+                   source_ref, source_url, author)
+                values ($1, $2::public.asset_kind, $3, $4, $5, $6, $7, $8, $9::public.asset_source, $10, $11, $12, $13)
                 on conflict (storage_path) do nothing
                 returning {COLUMNS}
                 """,
@@ -53,6 +55,9 @@ class AssetRepository:
                 values["height"],
                 values.get("source", "upload"),
                 values.get("attribution"),
+                values.get("source_ref"),
+                values.get("source_url"),
+                values.get("author"),
             )
         return dict(row) if row else None
 
