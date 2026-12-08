@@ -18,6 +18,7 @@ from app.database.connection import create_pool
 from app.modules.activities.router import router as activities_router
 from app.modules.ai.client import GeminiClient
 from app.modules.ai.deps import AiRateLimiter
+from app.modules.ai.openai_text import OpenAiTextClient
 from app.modules.assets.router import router as assets_router
 from app.modules.games.router import router as games_router
 from app.modules.health.router import router as health_router
@@ -34,6 +35,7 @@ from app.modules.listening.live import router as live_router
 from app.modules.listening.router import router as listening_router
 from app.modules.saved_pages.router import router as saved_pages_router
 from app.modules.saved_slides.router import router as saved_slides_router
+from app.modules.schedule.router import router as schedule_router
 from app.modules.sessions.router import PinGuard
 from app.modules.sessions.router import router as sessions_router
 from app.modules.slides.ai import router as slides_ai_router
@@ -47,6 +49,8 @@ from app.modules.speech.client import (
 from app.modules.speech.router import router as speech_router
 from app.modules.stickers.router import router as stickers_router
 from app.modules.stories.ai import router as stories_ai_router
+from app.modules.stories.assistant import router as stories_assistant_router
+from app.modules.stories.listen import router as stories_listen_router
 from app.modules.stories.live import router as stories_live_router
 from app.modules.stories.router import router as stories_router
 from app.modules.suggestions.router import router as suggestions_router
@@ -71,6 +75,10 @@ def create_app(settings: Settings | None = None, *, connect_db: bool = True) -> 
                 ai_http,
                 fallback_model=settings.gemini_fallback_model or None,
             )
+        text_http = None
+        if settings.openai_api_key is not None and getattr(app.state, "openai_text", None) is None:
+            text_http = httpx.AsyncClient(timeout=settings.openai_text_timeout_seconds)
+            app.state.openai_text = OpenAiTextClient(settings.openai_api_key.get_secret_value(), settings.openai_text_model, text_http)
         tts_http = None
         if getattr(app.state, "speech_client", None) is None:
             voices: list = []
@@ -129,6 +137,8 @@ def create_app(settings: Settings | None = None, *, connect_db: bool = True) -> 
                 await image_http.aclose()
             if ai_http is not None:
                 await ai_http.aclose()
+            if text_http is not None:
+                await text_http.aclose()
             if app.state.db_pool is not None:
                 await app.state.db_pool.close()
 
@@ -141,6 +151,7 @@ def create_app(settings: Settings | None = None, *, connect_db: bool = True) -> 
     )
     app.state.settings = settings
     app.state.ai_client = None  # set at startup when GEMINI_API_KEY is configured; tests may inject a fake
+    app.state.openai_text = None  # J-8: set at startup when OPENAI_API_KEY is configured; tests may inject a fake
     app.state.ai_limiter = AiRateLimiter(settings.ai_requests_per_hour)
     app.state.speech_client = None  # set at startup with GEMINI_API_KEY; tests may inject a fake
     app.state.speech_limiter = AiRateLimiter(settings.speech_requests_per_hour)
@@ -189,7 +200,10 @@ def create_app(settings: Settings | None = None, *, connect_db: bool = True) -> 
     app.include_router(sessions_router)
     app.include_router(cover_router)
     app.include_router(draft_cover_router)
+    app.include_router(schedule_router)
     app.include_router(stories_ai_router)
+    app.include_router(stories_assistant_router)
+    app.include_router(stories_listen_router)
     app.include_router(stories_router)
     app.include_router(stories_live_router)
     app.include_router(slides_router)

@@ -3,7 +3,11 @@
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from app.modules.activities.schemas import CONTENT_ADAPTERS, ActivityCreate, ActivityType
+from app.modules.activities.schemas import (
+    CONTENT_ADAPTERS,
+    ActivityCreate,
+    ActivityType,
+)
 
 create = TypeAdapter(ActivityCreate)
 

@@ -6,14 +6,18 @@ from uuid import uuid4
 
 import httpx
 import pytest
-
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings
 from app.main import create_app
 from app.modules.ai.client import AiReplyFormatError, GeminiClient, parse_json_reply
 from app.modules.ai.deps import AiRateLimiter
-from app.shared.errors.exceptions import AiBusyError, AiFailedError, AiRateLimitedError, AiRejectedError
+from app.shared.errors.exceptions import (
+    AiBusyError,
+    AiFailedError,
+    AiRateLimitedError,
+    AiRejectedError,
+)
 
 
 def _client(handler, fallback: str | None = None) -> tuple[GeminiClient, list[httpx.Request]]:

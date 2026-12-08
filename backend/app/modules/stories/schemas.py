@@ -1,17 +1,25 @@
 """Stories (الحكايات), approved 2026-12-02. Shapes mirror the DB CHECKs."""
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from app.modules.pages.layout import Layout
+from app.modules.pages.layout import CHARACTERS, Layout
 
 AgeGroup = Literal["age_3_4", "age_4_5", "age_5_6", "mixed_3_6"]
 Kind = Literal["animated", "video"]
-Effect = Literal["none", "rain", "snow", "stars", "leaves", "bubbles", "hearts", "sparkles"]
-EFFECTS = ("none", "rain", "snow", "stars", "leaves", "bubbles", "hearts", "sparkles")
+Effect = Literal[
+    "none", "rain", "snow", "stars", "leaves", "bubbles", "hearts", "sparkles",
+    "fireflies", "confetti", "clouds", "wind", "magic", "night",
+]
+EFFECTS = (
+    "none", "rain", "snow", "stars", "leaves", "bubbles", "hearts", "sparkles",
+    "fireflies", "confetti", "clouds", "wind", "magic", "night",
+)
+Camera = Literal["none", "zoom_in", "zoom_out", "pan_left", "pan_right"]
+Transition = Literal["none", "fade", "page_turn", "slide"]
 InteractionKind = Literal["question", "chant", "action"]
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
@@ -29,6 +37,35 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+# J-10: what a question asks for. Prediction and reflection have no wrong answer.
+QuestionType = Literal["prediction", "comprehension", "reflection"]
+OPEN_TYPES = frozenset({"prediction", "reflection"})
+
+
+class Choice(_Strict):
+    """A picture answer the children point at: a word with an emoji or one of the app's characters."""
+
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+    emoji: Annotated[str, StringConstraints(strip_whitespace=True, max_length=8)] | None = None
+    character: Literal[CHARACTERS] | None = None  # type: ignore[valid-type]
+    correct: bool = False
+    goto: UUID | None = None  # J-11: this answer leads to that scene of the same story
+
+
+Choices = Annotated[list[Choice], Field(min_length=2, max_length=4)]
+
+
+def _check_choices(kind: str, qtype: str | None, choices: list[Choice] | None) -> None:
+    if not choices:
+        return
+    if kind != "question":
+        raise ValueError("choices are for questions only")
+    if any(c.goto for c in choices):
+        return  # a path choice: every answer is right, it only picks where the story goes
+    if qtype not in OPEN_TYPES and not any(c.correct for c in choices):
+        raise ValueError("mark the right choice")
+
+
 class Interaction(_Strict):
     """At the end of a scene: a question, «قولوا معي», or a movement («صفّقوا»)."""
 
@@ -36,6 +73,13 @@ class Interaction(_Strict):
     prompt: Prompt
     expected_answers: list[Answer] = Field(default_factory=list, max_length=10)
     hint: Hint | None = None
+    type: QuestionType | None = None
+    choices: Choices | None = None
+
+    @model_validator(mode="after")
+    def _choices(self) -> "Interaction":
+        _check_choices(self.kind, self.type, self.choices)
+        return self
 
 
 class ClosingQuestion(_Strict):
@@ -44,6 +88,15 @@ class ClosingQuestion(_Strict):
     question: Prompt
     expected_answers: list[Answer] = Field(default_factory=list, max_length=10)
     hint: Hint | None = None
+    type: QuestionType | None = None
+    choices: Choices | None = None
+
+    @model_validator(mode="after")
+    def _choices(self) -> "ClosingQuestion":
+        if any(c.goto for c in self.choices or []):
+            raise ValueError("closing questions cannot change the path")
+        _check_choices("question", self.type, self.choices)
+        return self
 
 
 ClosingQuestions = Annotated[list[ClosingQuestion], Field(max_length=5)]
@@ -56,6 +109,7 @@ class StoryCreate(_Strict):
     kind: Kind
     origin: Literal["manual", "ai"] = "manual"
     closing_questions: ClosingQuestions = Field(default_factory=list)
+    bible: dict[str, Any] | None = None  # J-8: the reviewed plan (validated as StoryPlan by the router)
 
 
 class StoryUpdate(_Strict):
@@ -65,6 +119,7 @@ class StoryUpdate(_Strict):
     video_asset_id: UUID | None = None
     cover_asset_id: UUID | None = None
     closing_questions: ClosingQuestions | None = None
+    bible: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def _check(self) -> "StoryUpdate":
@@ -76,11 +131,26 @@ class StoryUpdate(_Strict):
         return self
 
 
+class Beat(_Strict):
+    """J-5: a picture of the scene appears when the narration reaches `part` (0 = start)."""
+
+    element_id: Annotated[str, StringConstraints(min_length=1, max_length=40)]
+    part: int = Field(ge=0, le=10)
+
+
+Beats = Annotated[list[Beat], Field(max_length=40)]
+
+
 class SceneCreate(_Strict):
     layout: Layout = Field(default_factory=Layout)
     narration: Narration | None = None
     effect: Effect = "none"
     interaction: Interaction | None = None
+    camera: Camera = "none"
+    transition: Transition = "fade"
+    beats: Beats = Field(default_factory=list)
+    next_scene_id: UUID | None = None
+    ends_story: bool = False
     position: int | None = Field(default=None, ge=0)
 
 
@@ -89,12 +159,17 @@ class SceneUpdate(_Strict):
     narration: Narration | None = None
     effect: Effect | None = None
     interaction: Interaction | None = None
+    camera: Camera | None = None
+    transition: Transition | None = None
+    beats: Beats | None = None
+    next_scene_id: UUID | None = None
+    ends_story: bool | None = None
 
     @model_validator(mode="after")
     def _check(self) -> "SceneUpdate":
         if not self.model_fields_set:
             raise ValueError("no fields to update")
-        for name in self.model_fields_set & {"layout", "effect"}:
+        for name in self.model_fields_set & {"layout", "effect", "camera", "transition", "beats", "ends_story"}:
             if getattr(self, name) is None:
                 raise ValueError(f"{name} cannot be null")
         return self
@@ -137,6 +212,11 @@ class SceneOut(BaseModel):
     narration: str | None
     effect: str
     interaction: dict | None
+    camera: str = "none"
+    transition: str = "fade"
+    beats: list[dict] = []
+    next_scene_id: UUID | None = None
+    ends_story: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -166,12 +246,14 @@ class StorySummary(BaseModel):
     video_path: str | None
     scene_count: int
     cue_count: int
+    archived_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 
 
 class StoryDetail(StorySummary):
     closing_questions: list[dict]
+    bible: dict[str, Any] | None = None
     scenes: list[SceneOut] = []
     cues: list[CueOut] = []
 

@@ -2,7 +2,7 @@
 
 POST /api/v1/stories/{story_id}/live-session?scene_id=...
 Same short-lived OpenAI Realtime secret as the lesson call; the robot gets
-the story (title, value, scenes or video pause points, closing questions)
+the story (title, value, the scenes heard so far or video pause points)
 and the scene on screen, answers briefly and goes back to the story.
 """
 
@@ -10,7 +10,8 @@ from typing import Any
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Body, Depends, Request
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.database.rls_session import TeacherDatabase, get_teacher_database
 from app.modules.ai.deps import AiRateLimiter
@@ -35,32 +36,60 @@ router = APIRouter(prefix="/api/v1/stories/{story_id}", tags=["stories"])
 MAX_SCENES_IN_CONTEXT = 30
 
 
+class LiveContext(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    seen: list[UUID] = Field(default_factory=list, max_length=60)
+
+
+def heard_so_far(scenes: list[dict[str, Any]], current: int | None, seen: list[UUID]) -> list[dict[str, Any]]:
+    """The scenes the children have heard, in the order they heard them (no future scenes)."""
+    by_id = {s["id"]: s for s in scenes}
+    if seen:
+        path = [by_id[i] for i in dict.fromkeys(seen) if i in by_id]
+        if current is not None and scenes[current] not in path:
+            path.append(scenes[current])
+        return path[-MAX_SCENES_IN_CONTEXT:]
+    return scenes[: (current + 1) if current is not None else 0][-MAX_SCENES_IN_CONTEXT:]
+
+
+def cast_text(bible: Any) -> str:
+    """Who is in the story (from the plan), never what happens next."""
+    if not isinstance(bible, dict):
+        return ""
+    lines = [
+        f"- {c.get('name')}: {c.get('traits') or ''}، وطريقة كلامه: {c.get('speech_style') or ''}"
+        for c in (bible.get("characters") or [])[:4] if isinstance(c, dict) and c.get("name")
+    ]
+    where = f"المكان: {bible.get('setting')}\n" if bible.get("setting") else ""
+    return where + ("شخصيات الحكاية:\n" + "\n".join(lines) + "\n" if lines else "")
+
+
 def story_instructions(
-    story: dict[str, Any], robot: dict[str, Any], scenes: list[dict[str, Any]], cues: list[dict[str, Any]], current: int | None
+    story: dict[str, Any], robot: dict[str, Any], heard: list[dict[str, Any]], cues: list[dict[str, Any]], current_id: Any = None
 ) -> str:
     age = AGE_LABELS.get(story["age_group"], AGE_LABELS["mixed_3_6"])
     if story["kind"] == "video":
         body = "الحكاية فيديو، وهذه نقاط التوقف فيه:\n" + "\n".join(
             f"- عند الثانية {int(c['at_seconds'])}: {c['prompt']}" for c in cues
         )
+    elif heard:
+        body = "اللي سمعه الأطفال من الحكاية لين الحين، بالترتيب:\n" + "\n".join(
+            f"{'▶ ' if s['id'] == current_id else ''}{i + 1}. {(s.get('narration') or '').replace(PAUSE, ' ')}"
+            for i, s in enumerate(heard)
+        ) + ("\nالمشهد المعروض الآن عليه العلامة ▶." if current_id is not None else "")
     else:
-        body = "مشاهد الحكاية بالترتيب:\n" + "\n".join(
-            f"{'▶ ' if i == current else ''}مشهد {i + 1}: {(s.get('narration') or '').replace(PAUSE, ' ')}"
-            for i, s in enumerate(scenes[:MAX_SCENES_IN_CONTEXT])
-        )
-        if current is not None:
-            body += f"\nالمشهد المعروض الآن رقم {current + 1} (عليه العلامة ▶)."
-    closing = "\n".join(f"- {q.get('question')}" for q in story.get("closing_questions") or [])
+        body = "الحكاية لسا ما بدأت.\n"
+    body = cast_text(story.get("bible")) + body
     return (
         f"أنت روبوت حكواتي لطيف اسمك «{robot['robot_name']}»، تحكي حكاية لأطفال روضة أعمارهم {age} "
         "مع معلمتهم في فصل بالمملكة العربية السعودية، وتتكلم معهم مباشرة بالصوت.\n"
         f"شخصيتك: {STYLES.get(robot['robot_style'], STYLES['storyteller'])}\n"
         f"الحكاية: {story['title']}" + (f" — قيمتها: {story['moral']}" if story.get("moral") else "") + "\n"
         f"{body}\n"
-        + (f"أسئلة الختام التي ستسألها المعلمة لاحقاً:\n{closing}\n" if closing else "")
         + "طريقة الكلام:\n"
         "- الحكاية متوقفة الآن لأن أحد الأطفال يريد أن يسأل أو يتكلم. اسمعه وأجب بجملة إلى ثلاث جمل قصيرة دافئة.\n"
-        "- إذا كان السؤال عن الحكاية فأجب من أحداثها فقط ولا تحرق نهايتها؛ وإذا كان بريئاً خارجها فأجب باختصار ومرح.\n"
+        "- إذا كان السؤال عن الحكاية فأجب مما سمعه الأطفال فقط. أنت ما تعرف وش بيصير بعدين: "
+        "لو سألوا وش بيصير، قل «وش تتوقعون أنتم؟ خلونا نكمل ونشوف!» ولا تخترع أحداثاً. وإذا كان السؤال بريئاً خارج الحكاية فأجب باختصار ومرح.\n"
         "- بعد الإجابة قل بلطف: «يلا نكمل حكايتنا!» واسكت.\n"
         "- إذا لم تفهم ما قيل فقل: «ما سمعتك زين، تعيدها؟».\n"
         + SAFETY_RULES
@@ -73,6 +102,7 @@ async def start_story_live_session(
     story_id: UUID,
     request: Request,
     scene_id: UUID | None = None,
+    context: LiveContext | None = Body(default=None),
     db: TeacherDatabase = Depends(get_teacher_database),
     config: LiveConfig = Depends(get_live_config),
     http: httpx.AsyncClient = Depends(get_live_http),
@@ -81,7 +111,7 @@ async def start_story_live_session(
 ) -> LiveSession:
     async with db.transaction() as conn:
         story = await conn.fetchrow(
-            "select title, moral, age_group::text as age_group, kind::text as kind, closing_questions "
+            "select title, moral, age_group::text as age_group, kind::text as kind, bible "
             "from public.stories where id = $1 and teacher_id = $2",
             story_id,
             db.teacher.id,
@@ -106,8 +136,10 @@ async def start_story_live_session(
     limiter.check(db.teacher.id)
     await ledger.check()
     robot_d = dict(robot) if robot else {"robot_name": "روبو", "robot_style": "storyteller"}
+    all_scenes = [dict(s) for s in scenes]
+    heard = heard_so_far(all_scenes, current, context.seen if context else [])
     session = with_limits(await mint_live_session(
-        config, http, story_instructions(dict(story), robot_d, [dict(s) for s in scenes], [dict(c) for c in cues], current)
+        config, http, story_instructions(dict(story), robot_d, heard, [dict(c) for c in cues], scene_id)
     ), request)
-    logger.info("openai realtime secret ok model=%s story_scenes=%s", config.model, len(scenes))
+    logger.info("openai realtime secret ok model=%s story_scenes_heard=%s", config.model, len(heard))
     return session

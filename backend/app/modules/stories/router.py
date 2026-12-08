@@ -12,10 +12,11 @@ from uuid import UUID
 
 import asyncpg
 from fastapi import APIRouter, Depends, Query, Response, status
+from pydantic import ValidationError as PydanticValidationError
 
 from app.database.rls_session import TeacherDatabase, get_teacher_database
 from app.modules.assets.repository import missing_assets
-from app.modules.pages.layout import Layout, layout_assets
+from app.modules.pages.layout import Layout, layout_assets, layout_stories
 from app.modules.stories.repository import StoryRepository
 from app.modules.stories.schemas import (
     MAX_CUES,
@@ -33,11 +34,18 @@ from app.modules.stories.schemas import (
     StorySummary,
     StoryUpdate,
 )
-from app.shared.errors.exceptions import ConflictError, NotFoundError, ValidationFailedError
+from app.modules.stories.story_prompts import StoryPlan
+from app.shared.errors.exceptions import (
+    ConflictError,
+    NotFoundError,
+    ValidationFailedError,
+)
 
 router = APIRouter(prefix="/api/v1/stories", tags=["stories"])
 
 STORY_NOT_FOUND = "الحكاية غير موجودة"
+STORY_NOT_APPROVED = "اعتمدي الحكاية أولاً قبل عرضها للأطفال"
+STORY_ARCHIVED = "الحكاية في الأرشيف. رجّعيها للمكتبة أولاً"
 SCENE_NOT_FOUND = "المشهد غير موجود"
 CUE_NOT_FOUND = "نقطة التوقف غير موجودة"
 
@@ -53,6 +61,11 @@ async def _detail(repo: StoryRepository, story_id: UUID) -> StoryDetail:
     return StoryDetail(**row)
 
 
+def _no_story_in_story(layout: Layout | None) -> None:
+    if layout_stories(layout):
+        raise ValidationFailedError("ما ينفع نحط حكاية داخل حكاية", details=[{"field": "layout", "type": "story_in_story"}])
+
+
 async def _check_assets(repo: StoryRepository, wanted: dict[UUID, str], field: str) -> None:
     if wanted and await missing_assets(repo.db, wanted):
         raise ValidationFailedError("الملف غير موجود في ملفاتك أو نوعه غير مناسب", details=[{"field": field, "type": "not_found"}])
@@ -60,6 +73,27 @@ async def _check_assets(repo: StoryRepository, wanted: dict[UUID, str], field: s
 
 def _dump_layout(layout: Layout) -> dict[str, Any]:
     return layout.model_dump(mode="json", exclude_none=True)
+
+
+async def _check_paths(repo: StoryRepository, story_id: UUID, next_id: UUID | None, interaction: Any, scene_id: UUID | None) -> None:
+    """J-11: a path may only lead to another scene of the same story."""
+    targets = {c.goto for c in (getattr(interaction, "choices", None) or []) if c.goto}
+    if next_id:
+        targets.add(next_id)
+    if scene_id is not None and scene_id in targets:
+        raise ValidationFailedError("المشهد ما يقدر يروح لنفسه", details=[{"field": "next_scene_id", "type": "self"}])
+    if await repo.foreign_scenes(story_id, targets):
+        raise ValidationFailedError("المشهد المختار مو من هالحكاية", details=[{"field": "next_scene_id", "type": "not_found"}])
+
+
+def _bible(raw: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The story plan (J-8), checked against its shape; nothing else is stored there."""
+    if raw is None:
+        return None
+    try:
+        return StoryPlan.model_validate(raw).model_dump(mode="json")
+    except PydanticValidationError as exc:
+        raise ValidationFailedError("خطة الحكاية غير صالحة", details=[{"field": "bible", "type": "invalid"}]) from exc
 
 
 def _dump(model: Any) -> Any:
@@ -72,16 +106,21 @@ async def list_stories(
     q: str | None = Query(default=None, max_length=100),
     limit: int = Query(default=12, ge=1, le=50),
     offset: int = Query(default=0, ge=0),
+    archived: bool = Query(default=False, description="true: the archive instead of the library"),
     repo: StoryRepository = Depends(get_repo),
 ) -> StoryList:
-    rows, total = await repo.search(q.strip() if q and q.strip() else None, limit, offset)
+    rows, total = await repo.search(q.strip() if q and q.strip() else None, limit, offset, archived)
     return StoryList(items=[StorySummary(**r) for r in rows], total=total)
 
 
 @router.post("", response_model=StoryDetail, status_code=status.HTTP_201_CREATED, summary="New story (draft)")
 async def create_story(data: StoryCreate, repo: StoryRepository = Depends(get_repo)) -> StoryDetail:
     story_id = await repo.create(
-        {**data.model_dump(exclude={"closing_questions"}), "closing_questions": [_dump(q) for q in data.closing_questions]}
+        {
+            **data.model_dump(exclude={"closing_questions", "bible"}),
+            "closing_questions": [_dump(q) for q in data.closing_questions],
+            "bible": _bible(data.bible),
+        }
     )
     return await _detail(repo, story_id)
 
@@ -107,6 +146,8 @@ async def update_story(story_id: UUID, data: StoryUpdate, repo: StoryRepository 
         await _check_assets(repo, {values["cover_asset_id"]: "image"}, "cover_asset_id")
     if "closing_questions" in values:
         values["closing_questions"] = [_dump(q) for q in data.closing_questions or []]
+    if "bible" in values:
+        values["bible"] = _bible(data.bible)
     await repo.update(story_id, values)
     return await _detail(repo, story_id)
 
@@ -125,6 +166,30 @@ async def approve_story(story_id: UUID, repo: StoryRepository = Depends(get_repo
 @router.post("/{story_id}/reject", response_model=StoryDetail, summary="Reject (not shown to children)")
 async def reject_story(story_id: UUID, repo: StoryRepository = Depends(get_repo)) -> StoryDetail:
     if not await repo.set_status(story_id, "rejected"):
+        raise NotFoundError(STORY_NOT_FOUND)
+    return await _detail(repo, story_id)
+
+
+@router.get("/{story_id}/play", response_model=StoryDetail, summary="A story for the children (approved and not archived only, FR-025)")
+async def play_story(story_id: UUID, repo: StoryRepository = Depends(get_repo)) -> StoryDetail:
+    story = await _detail(repo, story_id)
+    if story.archived_at is not None:
+        raise ConflictError(STORY_ARCHIVED, details=[{"field": "archived_at", "type": "archived"}])
+    if story.approval_status != "approved":
+        raise ConflictError(STORY_NOT_APPROVED, details=[{"field": "approval_status", "type": "not_approved"}])
+    return story
+
+
+@router.post("/{story_id}/archive", response_model=StoryDetail, summary="Archive: hidden from the library, kept as is")
+async def archive_story(story_id: UUID, repo: StoryRepository = Depends(get_repo)) -> StoryDetail:
+    if not await repo.set_archived(story_id, True):
+        raise NotFoundError(STORY_NOT_FOUND)
+    return await _detail(repo, story_id)
+
+
+@router.post("/{story_id}/unarchive", response_model=StoryDetail, summary="Back to the library")
+async def unarchive_story(story_id: UUID, repo: StoryRepository = Depends(get_repo)) -> StoryDetail:
+    if not await repo.set_archived(story_id, False):
         raise NotFoundError(STORY_NOT_FOUND)
     return await _detail(repo, story_id)
 
@@ -150,7 +215,9 @@ async def add_scene(story_id: UUID, data: SceneCreate, repo: StoryRepository = D
     await _animated(repo, story_id)
     if await repo.scene_count(story_id) >= MAX_SCENES:
         raise ValidationFailedError(f"الحد {MAX_SCENES} مشهداً", details=[{"field": "scenes", "type": "too_many"}])
+    _no_story_in_story(data.layout)
     await _check_assets(repo, layout_assets(data.layout), "layout")
+    await _check_paths(repo, story_id, data.next_scene_id, data.interaction, None)
     row = await repo.insert_scene(
         story_id,
         data.position,
@@ -159,6 +226,11 @@ async def add_scene(story_id: UUID, data: SceneCreate, repo: StoryRepository = D
             "narration": data.narration or None,
             "effect": data.effect,
             "interaction": _dump(data.interaction),
+            "camera": data.camera,
+            "transition": data.transition,
+            "beats": [b.model_dump() for b in data.beats],
+            "next_scene_id": data.next_scene_id,
+            "ends_story": data.ends_story,
         },
     )
     if row is None:
@@ -173,6 +245,7 @@ async def update_scene(
     values: dict[str, Any] = {}
     fields = data.model_fields_set
     if "layout" in fields and data.layout is not None:
+        _no_story_in_story(data.layout)
         await _check_assets(repo, layout_assets(data.layout), "layout")
         values["layout"] = _dump_layout(data.layout)
     if "narration" in fields:
@@ -181,6 +254,17 @@ async def update_scene(
         values["effect"] = data.effect
     if "interaction" in fields:
         values["interaction"] = _dump(data.interaction)
+    for name in ("camera", "transition"):
+        if name in fields:
+            values[name] = getattr(data, name)
+    if "beats" in fields and data.beats is not None:
+        values["beats"] = [b.model_dump() for b in data.beats]
+    if "next_scene_id" in fields:
+        values["next_scene_id"] = data.next_scene_id
+    if "ends_story" in fields:
+        values["ends_story"] = data.ends_story
+    await _check_paths(repo, story_id, data.next_scene_id if "next_scene_id" in fields else None,
+                       data.interaction if "interaction" in fields else None, scene_id)
     row = await repo.update_scene(story_id, scene_id, values)
     if row is None:
         raise NotFoundError(SCENE_NOT_FOUND)

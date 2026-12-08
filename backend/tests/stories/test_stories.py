@@ -237,8 +237,8 @@ def test_story_live_session(db_client, teacher, make_teacher, make_token):
     r = db_client.post(f"{url}?scene_id={sc['id']}", headers=h)
     assert r.status_code == 200 and r.json()["client_secret"] == "ek_story"
     ins = seen[0]["session"]["instructions"]
-    assert "الأرنب الصادق" in ins and "قيمتها: الصدق" in ins and "▶ مشهد 1" in ins and "[وقفة] أحسنتم" not in ins
-    assert "وش تعلمنا؟" in ins and "يلا نكمل حكايتنا" in ins and "لا تسأل أي طفل عن اسمه" in ins
+    assert "الأرنب الصادق" in ins and "قيمتها: الصدق" in ins and "▶ 1." in ins and "[وقفة] أحسنتم" not in ins
+    assert "وش تعلمنا؟" not in ins and "يلا نكمل حكايتنا" in ins and "لا تسأل أي طفل عن اسمه" in ins  # J-12: no closing questions
     assert db_client.post(f"{url}?scene_id={uuid4()}", headers=h).status_code == 404
     o = {"Authorization": f"Bearer {make_token(make_teacher('أ. هند'))}"}
     assert db_client.post(url, headers=o).status_code == 404

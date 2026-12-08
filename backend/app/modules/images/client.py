@@ -14,7 +14,11 @@ from urllib.parse import urlparse
 
 import httpx
 
-from app.shared.errors.exceptions import AiFailedError, AiRateLimitedError, NotFoundError
+from app.shared.errors.exceptions import (
+    AiFailedError,
+    AiRateLimitedError,
+    NotFoundError,
+)
 
 logger = logging.getLogger("app.images")
 

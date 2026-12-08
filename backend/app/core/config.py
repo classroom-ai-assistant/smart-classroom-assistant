@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     ask_requests_per_hour: int = Field(default=120, ge=1)
     # Live voice call with the robot (OpenAI Realtime, same key).
     openai_realtime_model: str = "gpt-realtime-2.1-mini"
+    # J-8 (Q-2): writing and editing stories. Gemini stays the fallback.
+    openai_text_model: str = "gpt-6-luna"
+    openai_text_timeout_seconds: float = Field(default=90, gt=0)
     openai_realtime_voice: str = "marin"
     live_sessions_per_hour: int = Field(default=20, ge=1)
     # Backup robot voice when Gemini's voice quota is used up (same OpenAI key).
@@ -78,6 +81,8 @@ class Settings(BaseSettings):
     price_transcribe_usd_per_min: float = Field(default=0.006, ge=0)
     price_live_usd_per_min: float = Field(default=0.06, ge=0)
     price_cover_usd: float = Field(default=0.01, ge=0)
+    price_text_in_per_m: float = Field(default=0.10, ge=0)  # gpt-6-luna, USD per 1M input tokens
+    price_text_out_per_m: float = Field(default=0.50, ge=0)  # gpt-6-luna, USD per 1M output tokens
     # «كلّمي» limits (decision Q-5, proposed values): the call ends after this
     # long, or after this many seconds with nobody speaking.
     live_call_max_seconds: int = Field(default=180, ge=30, le=600)

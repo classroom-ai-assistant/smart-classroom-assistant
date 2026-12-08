@@ -11,7 +11,12 @@ from uuid import UUID
 
 from pydantic import TypeAdapter, ValidationError
 
-from app.modules.activities.schemas import ActivityCreate, ActivityOut, ActivityType, ActivityUpdate
+from app.modules.activities.schemas import (
+    ActivityCreate,
+    ActivityOut,
+    ActivityType,
+    ActivityUpdate,
+)
 from app.modules.activities.service import ensure_page_assets, validate_content
 from app.modules.ai import prompts
 from app.modules.ai.client import AiClient, AiReplyFormatError
@@ -25,7 +30,12 @@ from app.modules.suggestions.schemas import (
     SuggestActivityRequest,
     SuggestLessonRequest,
 )
-from app.shared.errors.exceptions import AiFailedError, AiUnavailableError, NotFoundError, ValidationFailedError
+from app.shared.errors.exceptions import (
+    AiFailedError,
+    AiUnavailableError,
+    NotFoundError,
+    ValidationFailedError,
+)
 
 logger = logging.getLogger("app.ai")
 

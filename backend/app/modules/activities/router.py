@@ -6,7 +6,12 @@ from fastapi import APIRouter, Depends, Response, status
 
 from app.database.rls_session import TeacherDatabase, get_teacher_database
 from app.modules.activities.repository import ActivityRepository
-from app.modules.activities.schemas import ActivityCreate, ActivityOrder, ActivityOut, ActivityUpdate
+from app.modules.activities.schemas import (
+    ActivityCreate,
+    ActivityOrder,
+    ActivityOut,
+    ActivityUpdate,
+)
 from app.modules.activities.service import ActivityService
 
 router = APIRouter(prefix="/api/v1/lessons/{lesson_id}/activities", tags=["activities"])
