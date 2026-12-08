@@ -1,11 +1,12 @@
 """Daily schedule (UC-04, FR-055..FR-059): two of three times, conflicts the
 teacher can override, links to her own lesson or story, a fun look and kids alerts."""
 
+from datetime import date as _date
 from datetime import time
 
 import pytest
 
-from app.modules.schedule.schemas import resolve_times
+from app.modules.schedule.schemas import Repeat, js_weekday, occurrences, resolve_times
 from tests.db.fixtures import requires_db
 
 DAY = "2026-12-06"
@@ -93,3 +94,55 @@ def test_invalid_look(db_client, h):
     assert _add(db_client, h, color="red").status_code == 422
     assert _add(db_client, h, character="mickey").status_code == 422
     assert _add(db_client, h, kids_alert="siren").status_code == 422
+
+
+# ------------------------------------------------------------- weekly repeat + calendar (2026-12-08)
+
+
+def test_occurrences_sunday_to_thursday():
+    days = occurrences(_date(2026, 12, 6), Repeat(weekdays=[0, 1, 2, 3, 4], until=_date(2026, 12, 19)))  # Sun 6 → Sat 19
+    assert [d.day for d in days] == [6, 7, 8, 9, 10, 13, 14, 15, 16, 17]
+    assert js_weekday(_date(2026, 12, 6)) == 0  # a Sunday
+    for bad in [Repeat(weekdays=[5], until=_date(2026, 12, 1)), Repeat(weekdays=[0], until=_date(2027, 12, 1)), Repeat(weekdays=[6], until=_date(2026, 12, 11))]:
+        with pytest.raises(ValueError):
+            occurrences(_date(2026, 12, 6), bad)
+
+
+@pytest.mark.integration
+@requires_db
+def test_repeat_creates_each_day_and_calendar_range(db_client, h):
+    r = _add(db_client, h, date="2026-12-06", start_time="07:30", repeat={"weekdays": [0, 1, 2, 3, 4], "until": "2026-12-17"})
+    assert r.status_code == 201, r.text
+    series = r.json()["series_id"]
+    assert series
+    week = db_client.get("/api/v1/schedule/range?from=2026-12-06&to=2026-12-12", headers=h).json()["items"]
+    assert [i["date"] for i in week] == ["2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"]
+    assert {i["series_id"] for i in week} == {series}
+    assert db_client.get("/api/v1/schedule/range?from=2026-12-01&to=2027-02-01", headers=h).status_code == 422  # > 6 weeks
+    # a repeat that hits an existing activity on one of its days warns first
+    _add(db_client, h, title="زيارة", date="2026-12-16", start_time="07:40", duration_minutes=10, confirm_overlap=True)
+    clash = _add(db_client, h, title="رياضة", date="2026-12-13", start_time="07:35", duration_minutes=15, repeat={"weekdays": [3], "until": "2026-12-31"})
+    assert clash.status_code == 409 and {d["date"] for d in clash.json()["error"]["details"]} >= {"2026-12-16"}
+
+
+@pytest.mark.integration
+@requires_db
+def test_edit_and_delete_this_day_or_the_following(db_client, h):
+    first = _add(db_client, h, date="2026-12-06", start_time="07:30", repeat={"weekdays": [0, 1, 2, 3, 4], "until": "2026-12-10"}).json()
+    days = db_client.get("/api/v1/schedule/range?from=2026-12-06&to=2026-12-10", headers=h).json()["items"]
+    tue = next(i for i in days if i["date"] == "2026-12-08")
+    # one day only
+    one = db_client.patch(f"/api/v1/schedule/{tue['id']}", headers=h, json={"title": "حلقة خاصة"}).json()
+    assert one["title"] == "حلقة خاصة"
+    # this day and the following: new time and colour, earlier days untouched
+    r = db_client.patch(f"/api/v1/schedule/{tue['id']}?scope=following", headers=h, json={"start_time": "08:00", "color": "mint"})
+    assert r.status_code == 200, r.text
+    after = {i["date"]: i for i in db_client.get("/api/v1/schedule/range?from=2026-12-06&to=2026-12-10", headers=h).json()["items"]}
+    assert after["2026-12-07"]["start_time"] == "07:30:00" and after["2026-12-07"]["color"] == "sky"
+    assert after["2026-12-09"]["start_time"] == "08:00:00" and after["2026-12-09"]["end_time"] == "08:20:00" and after["2026-12-09"]["color"] == "mint"
+    assert after["2026-12-08"]["title"] == "حلقة خاصة"  # its own title kept (title not part of this change)
+    assert db_client.patch(f"/api/v1/schedule/{tue['id']}?scope=following", headers=h, json={"date": "2026-12-20"}).status_code == 422
+    # delete this and the following
+    assert db_client.delete(f"/api/v1/schedule/{tue['id']}?scope=following", headers=h).status_code == 204
+    left = db_client.get("/api/v1/schedule/range?from=2026-12-06&to=2026-12-10", headers=h).json()["items"]
+    assert [i["date"] for i in left] == ["2026-12-06", "2026-12-07"] and left[0]["id"] == first["id"]
