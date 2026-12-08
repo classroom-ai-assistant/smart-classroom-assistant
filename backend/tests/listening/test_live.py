@@ -74,6 +74,15 @@ def test_live_session_mints_secret_with_instructions(db_client, teacher):
     assert body["session"]["audio"]["output"]["voice"] == "marin"
     assert "«نجمة»" in body["session"]["instructions"] and "▶ شريحة 1" in body["session"]["instructions"]
     assert "sk-test-not-real" not in r.text
+    # patient listening in a classroom
+    assert body["session"]["audio"]["input"] == {"turn_detection": {"type": "semantic_vad", "eagerness": "low"}, "noise_reduction": {"type": "far_field"}}
+    assert "سلّم على الأطفال" in body["session"]["instructions"]
+
+    # a later call in the same class: no greeting or introduction again
+    r = db_client.post(f"/api/v1/lessons/{lid}/live-session?slide_id={sid}&intro=false", headers=h)
+    assert r.status_code == 200
+    again = json.loads(seen[1].content)["session"]["instructions"]
+    assert "سلّم على الأطفال" not in again and "لا تسلّم ولا تعرّف بنفسك" in again
 
 
 @pytest.mark.integration

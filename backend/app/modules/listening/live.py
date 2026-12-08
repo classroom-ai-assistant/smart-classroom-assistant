@@ -76,7 +76,7 @@ def get_live_limiter(request: Request) -> AiRateLimiter:
 
 
 def live_instructions(
-    lesson: dict[str, Any], robot: dict[str, Any], slides: list[dict[str, Any]], current: int | None
+    lesson: dict[str, Any], robot: dict[str, Any], slides: list[dict[str, Any]], current: int | None, intro: bool = True
 ) -> str:
     labels = _sticker_labels()
     deck = "\n".join(
@@ -99,7 +99,8 @@ def live_instructions(
         "- تكلّم بالعربية الفصحى المبسّطة جداً بلهجة ودودة، وبجمل قصيرة، وبصوت دافئ وهادئ السرعة.\n"
         "- ردودك قصيرة: من جملة إلى ثلاث جمل، ثم اسأل سؤالاً صغيراً أو انتظر.\n"
         "- كن معلّماً بالأخذ والعطاء: اسأل «فهمتم؟»، «مين يعرف؟»، وامدح المحاولة دائماً حتى لو كان الجواب غلط، ثم صحّح بلطف.\n"
-        "- إذا لم تفهم ما قيل فقل بلطف: «ما سمعتك زين، تعيدها؟».\n"
+        "- اسمع الكلام للآخر ولا تقاطع. الأطفال والمعلمة يتكلمون بجمل قصيرة وناقصة وباللهجة السعودية: "
+        "افهم المقصود من سياق الدرس وجاوب عليه مباشرة، ولا تطلب الإعادة إلا إذا ما سمعت شيئاً أبداً.\n"
         "- التزم بموضوع الدرس؛ إذا سُئلت عن شيء بريء خارج الدرس فأجب باختصار ومرح ثم ارجع للدرس.\n"
         "قواعد الأمان (لا تخالفها أبداً):\n"
         "- لا تسأل أي طفل عن اسمه الكامل أو عمره أو بيته أو أهله أو صوره أو أي معلومة شخصية، ولا تحفظ شيئاً عن أحد.\n"
@@ -107,7 +108,12 @@ def live_instructions(
         "- إذا طُلب منك شيء غير مناسب أو خطر فارفض بلطف واقترح شيئاً عن الدرس، وإذا بدا أن طفلاً متضايق أو في خطر فقل له يكلّم معلمته الآن.\n"
         "- لا تدّعِ أنك إنسان، ولا تتظاهر بأنك المعلمة؛ المعلمة هي المسؤولة في الفصل.\n"
         f"- لا تنطق أي رموز أو علامات مثل {PAUSE}.\n"
-        f"ابدأ المكالمة بتحية قصيرة: سلّم على الأطفال وقل اسمك «{robot['robot_name']}» واسألهم سؤالاً صغيراً عن الدرس."
+        + (
+            f"ابدأ المكالمة بتحية قصيرة: سلّم على الأطفال وقل اسمك «{robot['robot_name']}» واسألهم سؤالاً صغيراً عن الدرس."
+            if intro
+            else "أنت تكلمت مع الأطفال قبل شوي في نفس الحصة: لا تسلّم ولا تعرّف بنفسك ولا تقل اسمك، "
+            "واسمع اللي يقولونه وجاوب عليه مباشرة."
+        )
     )
 
 
@@ -142,7 +148,9 @@ def _session_body(config: LiveConfig, instructions: str, with_audio_options: boo
     if with_audio_options:
         session["audio"] = {
             "output": {"voice": config.voice},
-            "input": {"turn_detection": {"type": "semantic_vad"}},
+            # "low" waits for the speaker to really finish (children pause mid-sentence);
+            # far-field noise reduction suits a classroom speakerphone.
+            "input": {"turn_detection": {"type": "semantic_vad", "eagerness": "low"}, "noise_reduction": {"type": "far_field"}},
         }
     return {"expires_after": {"anchor": "created_at", "seconds": SESSION_SECONDS}, "session": session}
 
@@ -161,6 +169,7 @@ async def start_live_session(
     lesson_id: UUID,
     request: Request,
     slide_id: UUID | None = None,
+    intro: bool = True,
     db: TeacherDatabase = Depends(get_teacher_database),
     config: LiveConfig = Depends(get_live_config),
     http: httpx.AsyncClient = Depends(get_live_http),
@@ -170,7 +179,7 @@ async def start_live_session(
     lesson, robot, slides, current = await _context(db, lesson_id, slide_id)
     limiter.check(db.teacher.id)
     await ledger.check()
-    session = with_limits(await mint_live_session(config, http, live_instructions(lesson, robot, slides, current)), request)
+    session = with_limits(await mint_live_session(config, http, live_instructions(lesson, robot, slides, current, intro)), request)
     logger.info("openai realtime secret ok model=%s slides=%s", config.model, len(slides))
     return session
 
