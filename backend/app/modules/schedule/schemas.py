@@ -62,12 +62,43 @@ class _Look(_Strict):
     color: Color = "sky"
 
 
+MAX_REPEAT_DAYS = 26 * 7  # half a year
+MAX_OCCURRENCES = 200
+
+
+class Repeat(_Strict):
+    """Weekly repeat: weekdays as in JavaScript (0 = Sunday … 6 = Saturday), until a date (inclusive)."""
+
+    weekdays: list[Annotated[int, Field(ge=0, le=6)]] = Field(min_length=1, max_length=7)
+    until: Day
+
+
+def js_weekday(d: date) -> int:
+    return (d.weekday() + 1) % 7
+
+
+def occurrences(first: date, repeat: "Repeat | None") -> list[date]:
+    """The days a (repeating) activity happens, starting at `first`."""
+    if repeat is None:
+        return [first]
+    if repeat.until < first:
+        raise ValueError("تاريخ نهاية التكرار لازم يكون بعد أول يوم")
+    if (repeat.until - first).days > MAX_REPEAT_DAYS:
+        raise ValueError("التكرار لين ٦ شهور كحد أقصى")
+    days = set(repeat.weekdays)
+    out = [first + timedelta(days=k) for k in range((repeat.until - first).days + 1) if js_weekday(first + timedelta(days=k)) in days]
+    if not out:
+        raise ValueError("ما فيه ولا يوم بين التاريخين يطابق الأيام المختارة")
+    return out[:MAX_OCCURRENCES]
+
+
 class ScheduleCreate(_Look):
     title: Title
     date: Day
     start_time: time | None = None
     end_time: time | None = None
     duration_minutes: Duration | None = None
+    repeat: Repeat | None = None
     confirm_overlap: bool = False  # FR-059: the teacher saves anyway
 
     @model_validator(mode="after")
@@ -75,6 +106,7 @@ class ScheduleCreate(_Look):
         if self.lesson_id and self.story_id:
             raise ValueError("اربطي النشاط بدرس أو حكاية، مو الاثنين")
         self.start_time, self.end_time = resolve_times(self.start_time, self.end_time, self.duration_minutes)
+        occurrences(self.date, self.repeat)  # validate early
         return self
 
 
@@ -126,6 +158,7 @@ class ScheduleOut(BaseModel):
     icon: str | None
     character: str | None
     color: str
+    series_id: UUID | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -133,3 +166,12 @@ class ScheduleOut(BaseModel):
 class ScheduleDay(BaseModel):
     date: Day
     items: list[ScheduleOut]
+
+
+class ScheduleRange(BaseModel):
+    start: Day
+    end: Day
+    items: list[ScheduleOut]
+
+
+Scope = Literal["one", "following"]
