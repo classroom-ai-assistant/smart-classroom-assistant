@@ -32,18 +32,18 @@ def resolve_times(start: time | None, end: time | None, duration: int | None) ->
         pass
     elif start and duration:
         if _minutes(start) + duration >= 24 * 60:
-            raise ValueError("النشاط لازم يخلص بنفس اليوم")
+            raise ValueError("يجب أن ينتهي النشاط في اليوم نفسه")
         end = _plus(start, duration)
     elif end and duration:
         if _minutes(end) - duration < 0:
-            raise ValueError("النشاط لازم يبدأ بنفس اليوم")
+            raise ValueError("يجب أن يبدأ النشاط في اليوم نفسه")
         start = _plus(end, -duration)
     else:
         raise ValueError("اكتبي اثنين من: البداية، النهاية، المدة")
     assert start is not None and end is not None
     start, end = start.replace(second=0, microsecond=0), end.replace(second=0, microsecond=0)
     if end <= start:
-        raise ValueError("وقت النهاية لازم يكون بعد البداية")
+        raise ValueError("يجب أن يكون وقت النهاية بعد البداية")
     return start, end
 
 
@@ -82,13 +82,13 @@ def occurrences(first: date, repeat: "Repeat | None") -> list[date]:
     if repeat is None:
         return [first]
     if repeat.until < first:
-        raise ValueError("تاريخ نهاية التكرار لازم يكون بعد أول يوم")
+        raise ValueError("يجب أن يكون تاريخ نهاية التكرار بعد اليوم الأول")
     if (repeat.until - first).days > MAX_REPEAT_DAYS:
-        raise ValueError("التكرار لين ٦ شهور كحد أقصى")
+        raise ValueError("مدة التكرار ٦ أشهر كحد أقصى")
     days = set(repeat.weekdays)
     out = [first + timedelta(days=k) for k in range((repeat.until - first).days + 1) if js_weekday(first + timedelta(days=k)) in days]
     if not out:
-        raise ValueError("ما فيه ولا يوم بين التاريخين يطابق الأيام المختارة")
+        raise ValueError("لا يوجد أي يوم بين التاريخين يطابق الأيام المختارة")
     return out[:MAX_OCCURRENCES]
 
 
@@ -104,7 +104,7 @@ class ScheduleCreate(_Look):
     @model_validator(mode="after")
     def _check(self) -> "ScheduleCreate":
         if self.lesson_id and self.story_id:
-            raise ValueError("اربطي النشاط بدرس أو حكاية، مو الاثنين")
+            raise ValueError("اربطي النشاط بدرس أو حكاية، وليس بكليهما")
         self.start_time, self.end_time = resolve_times(self.start_time, self.end_time, self.duration_minutes)
         occurrences(self.date, self.repeat)  # validate early
         return self
@@ -135,7 +135,7 @@ class ScheduleUpdate(_Strict):
             if getattr(self, name) is None:
                 raise ValueError(f"{name} cannot be null")
         if self.lesson_id and self.story_id:
-            raise ValueError("اربطي النشاط بدرس أو حكاية، مو الاثنين")
+            raise ValueError("اربطي النشاط بدرس أو حكاية، وليس بكليهما")
         return self
 
 

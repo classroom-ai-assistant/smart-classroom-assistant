@@ -81,7 +81,7 @@ class OpenAiImageGenerator:
             if response.status_code in {500, 502, 503, 504}:
                 raise AiBusyError()
             if response.status_code == 400 and err.get("code") in {"moderation_blocked", "content_policy_violation"}:
-                raise AiRejectedError("ما قدرنا نصمم صورة لهذا الطلب، جرّبي وصفاً ثانياً")
+                raise AiRejectedError("تعذّر تصميم صورة لهذا الطلب، جرّبي وصفًا آخر")
             raise AiFailedError()
         try:
             body = response.json()

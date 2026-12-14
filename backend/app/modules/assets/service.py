@@ -31,7 +31,7 @@ class AssetService:
             )
         stored = await self._repo.stored_object(data.storage_path)
         if stored is None or stored["size_bytes"] is None:
-            raise NotFoundError("ما لقينا الملف المرفوع، ارفعيه مرة ثانية")
+            raise NotFoundError("لم نجد الملف المرفوع، ارفعيه مرة أخرى")
         mime = (stored["mime_type"] or "").lower()
         kind = MIME_KIND.get(mime)
         if kind is None:

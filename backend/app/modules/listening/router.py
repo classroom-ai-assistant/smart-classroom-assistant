@@ -74,14 +74,14 @@ async def _read_audio(request: Request) -> tuple[bytes, str]:
         raise ValidationFailedError("نوع التسجيل غير مدعوم", details=[{"field": "audio", "type": "not_allowed"}])
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > MAX_AUDIO_BYTES:
-        raise ValidationFailedError("التسجيل طويل، خليه أقل من 15 ثانية", details=[{"field": "audio", "type": "too_large"}])
+        raise ValidationFailedError("التسجيل طويل، يجب أن يكون أقل من 15 ثانية", details=[{"field": "audio", "type": "too_large"}])
     body = bytearray()
     async for chunk in request.stream():
         body.extend(chunk)
         if len(body) > MAX_AUDIO_BYTES:
-            raise ValidationFailedError("التسجيل طويل، خليه أقل من 15 ثانية", details=[{"field": "audio", "type": "too_large"}])
+            raise ValidationFailedError("التسجيل طويل، يجب أن يكون أقل من 15 ثانية", details=[{"field": "audio", "type": "too_large"}])
     if len(body) < 100:
-        raise ValidationFailedError("التسجيل فاضي", details=[{"field": "audio", "type": "empty"}])
+        raise ValidationFailedError("التسجيل فارغ", details=[{"field": "audio", "type": "empty"}])
     return bytes(body), mime
 
 

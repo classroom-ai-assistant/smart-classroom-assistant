@@ -431,9 +431,9 @@ async def apply_changes(story_id: UUID, data: ApplyRequest, db: TeacherDatabase 
         ids = {s["id"] for s in story["scenes"]}
         for c in data.changes:
             if (c.op in SCENE_OPS or (c.op == "add_scene" and c.scene_id is not None)) and c.scene_id not in ids:
-                raise ValidationFailedError("المشهد تغيّر أو انحذف، اطلبي التعديل من جديد", details=[{"field": "changes", "type": "stale_scene"}])
+                raise ValidationFailedError("تغيّر المشهد أو حُذف، اطلبي التعديل من جديد", details=[{"field": "changes", "type": "stale_scene"}])
         if len(story["scenes"]) - sum(c.op == "remove_scene" for c in data.changes) < 1 and kind == "animated":
-            raise ValidationFailedError("لازم يبقى مشهد واحد على الأقل", details=[{"field": "changes", "type": "empty"}])
+            raise ValidationFailedError("يجب أن يبقى مشهد واحد على الأقل", details=[{"field": "changes", "type": "empty"}])
         await _save_revision(conn, db.teacher.id, story_id, "assistant", data.summary, _snapshot(story))
         await _apply(conn, db.teacher.id, story_id, data.changes, story["age_group"])
     return StoryDetail(**await _load(repo, story_id))

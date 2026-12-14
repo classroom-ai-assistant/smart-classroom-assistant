@@ -29,7 +29,7 @@ class SlideService:
     async def _check_files(self, layout: Layout) -> None:
         if await missing_assets(self._repo.db, layout_assets(layout)):
             raise ValidationFailedError(
-                "فيه صورة أو مقطع في الشريحة غير موجود في ملفاتك",
+                "توجد صورة أو مقطع في الشريحة غير موجود في ملفاتك",
                 details=[{"field": "layout", "type": "unknown_asset"}],
             )
         if await missing_stories(self._repo.db, layout_stories(layout)):
@@ -120,7 +120,7 @@ class SlideService:
             rows = await self._repo.reorder(lesson_id, data.slide_ids)
         except ValueError as exc:
             raise ValidationFailedError(
-                "الترتيب لازم يحتوي كل شرائح الدرس مرة واحدة", details=[{"field": "slide_ids", "type": "mismatch"}]
+                "يجب أن يحتوي الترتيب على كل شرائح الدرس مرة واحدة", details=[{"field": "slide_ids", "type": "mismatch"}]
             ) from exc
         if rows is None:
             raise NotFoundError(LESSON_NOT_FOUND)
