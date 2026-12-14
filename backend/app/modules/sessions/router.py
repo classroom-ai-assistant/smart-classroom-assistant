@@ -55,13 +55,13 @@ async def start_session(data: SessionStart, repo: SessionRepository = Depends(ge
         )
     if not info["has_pin"]:
         raise ValidationFailedError(
-            "حطي رمز قفل وضع الأطفال من الإعدادات قبل بدء الجلسة",
+            "ضعي رمز قفل وضع الأطفال من الإعدادات قبل بدء الحلقة",
             details=[{"field": "kids_mode_pin", "type": "required"}],
         )
     row = await repo.start(data.lesson_id, data.run_mode, info["first_slide"])
     if row is None:
         raise ConflictError(
-            "عندك جلسة مفتوحة، كمّليها أو أنهيها أولاً", details=[{"field": "session", "type": "already_active"}]
+            "لديكِ حلقة مفتوحة، أكمليها أو أنهيها أولاً", details=[{"field": "session", "type": "already_active"}]
         )
     return SessionOut(**row)
 
@@ -80,7 +80,7 @@ async def update_session(
     if current is None:
         raise NotFoundError(SESSION_NOT_FOUND)
     if current["state"] == "ended":
-        raise ConflictError("الجلسة منتهية", details=[{"field": "state", "type": "ended"}])
+        raise ConflictError("الحلقة منتهية", details=[{"field": "state", "type": "ended"}])
     values: dict = {}
     events: list[str] = []
     if data.state is not None and data.state != current["state"]:
@@ -92,7 +92,7 @@ async def update_session(
     if data.current_slide_id is not None and data.current_slide_id != current["current_slide_id"]:
         if not await repo.slide_in_lesson(data.current_slide_id, current["lesson_id"]):
             raise ValidationFailedError(
-                "الشريحة ليست من درس الجلسة", details=[{"field": "current_slide_id", "type": "not_in_lesson"}]
+                "الشريحة ليست من درس الحلقة", details=[{"field": "current_slide_id", "type": "not_in_lesson"}]
             )
         values["current_slide_id"] = data.current_slide_id
         events.append("activity_changed")
@@ -100,7 +100,7 @@ async def update_session(
         return SessionOut(**current)
     row = await repo.update(session_id, values, events)
     if row is None:
-        raise ConflictError("الجلسة منتهية", details=[{"field": "state", "type": "ended"}])
+        raise ConflictError("الحلقة منتهية", details=[{"field": "state", "type": "ended"}])
     return SessionOut(**row)
 
 
@@ -162,7 +162,7 @@ async def verify_kids_pin(
     guard.check(teacher_id)
     stored = await repo.pin_hash()
     if stored is None:
-        raise ValidationFailedError("ما فيه رمز قفل محفوظ", details=[{"field": "kids_mode_pin", "type": "required"}])
+        raise ValidationFailedError("لا يوجد رمز قفل محفوظ", details=[{"field": "kids_mode_pin", "type": "required"}])
     if await run_in_threadpool(verify_pin, data.pin, stored):
         guard.passed(teacher_id)
         return PinResult(ok=True, attempts_left=PinGuard.MAX_FAILS)

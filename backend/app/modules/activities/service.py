@@ -42,7 +42,7 @@ async def ensure_page_assets(db: TeacherDatabase, activity_type: str, content: d
     parsed = CONTENT_ADAPTERS[ActivityType(activity_type)].validate_python(content)
     if await missing_assets(db, content_asset_ids(parsed)):
         raise ValidationFailedError(
-            "فيه صورة في الصفحة غير موجودة في ملفاتك", details=[{"field": "content", "type": "unknown_asset"}]
+            "توجد صورة في الصفحة غير موجودة في ملفاتك", details=[{"field": "content", "type": "unknown_asset"}]
         )
 
 
@@ -84,7 +84,7 @@ class ActivityService:
             rows = await self._repo.reorder(lesson_id, data.activity_ids)
         except ValueError as exc:
             raise ValidationFailedError(
-                "الترتيب لازم يحتوي كل أنشطة الدرس مرة واحدة",
+                "يجب أن يحتوي الترتيب على كل أنشطة الدرس مرة واحدة",
                 details=[{"field": "activity_ids", "type": "mismatch"}],
             ) from exc
         if rows is None:

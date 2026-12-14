@@ -63,7 +63,7 @@ async def _detail(repo: StoryRepository, story_id: UUID) -> StoryDetail:
 
 def _no_story_in_story(layout: Layout | None) -> None:
     if layout_stories(layout):
-        raise ValidationFailedError("ما ينفع نحط حكاية داخل حكاية", details=[{"field": "layout", "type": "story_in_story"}])
+        raise ValidationFailedError("لا يمكن وضع حكاية داخل حكاية", details=[{"field": "layout", "type": "story_in_story"}])
 
 
 async def _check_assets(repo: StoryRepository, wanted: dict[UUID, str], field: str) -> None:
@@ -81,9 +81,9 @@ async def _check_paths(repo: StoryRepository, story_id: UUID, next_id: UUID | No
     if next_id:
         targets.add(next_id)
     if scene_id is not None and scene_id in targets:
-        raise ValidationFailedError("المشهد ما يقدر يروح لنفسه", details=[{"field": "next_scene_id", "type": "self"}])
+        raise ValidationFailedError("لا يمكن أن ينتقل المشهد إلى نفسه", details=[{"field": "next_scene_id", "type": "self"}])
     if await repo.foreign_scenes(story_id, targets):
-        raise ValidationFailedError("المشهد المختار مو من هالحكاية", details=[{"field": "next_scene_id", "type": "not_found"}])
+        raise ValidationFailedError("المشهد المختار ليس من هذه الحكاية", details=[{"field": "next_scene_id", "type": "not_found"}])
 
 
 def _bible(raw: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -285,7 +285,7 @@ async def reorder_scenes(story_id: UUID, data: SceneOrder, repo: StoryRepository
         raise NotFoundError(STORY_NOT_FOUND)
     if not rows:
         raise ValidationFailedError(
-            "القائمة لازم تحتوي كل مشاهد الحكاية مرة واحدة", details=[{"field": "scene_ids", "type": "mismatch"}]
+            "يجب أن تحتوي القائمة على كل مشاهد الحكاية مرة واحدة", details=[{"field": "scene_ids", "type": "mismatch"}]
         )
     return [SceneOut(**r) for r in rows]
 
@@ -303,7 +303,7 @@ async def add_cue(story_id: UUID, data: CueCreate, repo: StoryRepository = Depen
     try:
         row = await repo.insert_cue(story_id, {**data.model_dump(), "at_seconds": round(data.at_seconds, 2)})
     except asyncpg.UniqueViolationError as exc:
-        raise ConflictError("فيه نقطة في نفس الثانية", details=[{"field": "at_seconds", "type": "taken"}]) from exc
+        raise ConflictError("توجد نقطة في الثانية نفسها", details=[{"field": "at_seconds", "type": "taken"}]) from exc
     if row is None:
         raise NotFoundError(STORY_NOT_FOUND)
     return CueOut(**row)
@@ -317,7 +317,7 @@ async def update_cue(story_id: UUID, cue_id: UUID, data: CueUpdate, repo: StoryR
     try:
         row = await repo.update_cue(story_id, cue_id, values)
     except asyncpg.UniqueViolationError as exc:
-        raise ConflictError("فيه نقطة في نفس الثانية", details=[{"field": "at_seconds", "type": "taken"}]) from exc
+        raise ConflictError("توجد نقطة في الثانية نفسها", details=[{"field": "at_seconds", "type": "taken"}]) from exc
     if row is None:
         raise NotFoundError(CUE_NOT_FOUND)
     return CueOut(**row)

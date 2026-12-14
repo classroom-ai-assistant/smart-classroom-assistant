@@ -33,7 +33,7 @@ class ScheduleConflictError(AppError):
 
     status_code = 409
     code = "schedule_conflict"
-    message = "الوقت متداخل مع نشاط ثاني"
+    message = "الوقت متداخل مع نشاط آخر"
 
 
 def get_repo(db: TeacherDatabase = Depends(get_teacher_database)) -> ScheduleRepository:
@@ -59,7 +59,7 @@ async def _conflicts(repo: ScheduleRepository, values: dict[str, Any], exclude: 
 
 def _bad_link(exc: asyncpg.ForeignKeyViolationError) -> ValidationFailedError:
     field = "story_id" if "story" in (exc.constraint_name or "") else "lesson_id"
-    return ValidationFailedError("الدرس أو الحكاية مو من مكتبتك", details=[{"field": field, "type": "not_found"}])
+    return ValidationFailedError("الدرس أو الحكاية ليسا من مكتبتك", details=[{"field": field, "type": "not_found"}])
 
 
 async def _out(repo: ScheduleRepository, item_id: UUID) -> ScheduleOut:
@@ -82,7 +82,7 @@ async def get_range(
     start: date = Query(alias="from"), end: date = Query(alias="to"), repo: ScheduleRepository = Depends(get_repo)
 ) -> ScheduleRange:
     if end < start or (end - start).days > MAX_RANGE_DAYS:
-        raise ValidationFailedError("المدة لازم تكون ٦ أسابيع أو أقل", details=[{"field": "to", "type": "range"}])
+        raise ValidationFailedError("يجب أن تكون المدة ٦ أسابيع أو أقل", details=[{"field": "to", "type": "range"}])
     return ScheduleRange(start=start, end=end, items=[ScheduleOut(**r) for r in await repo.range(start, end)])
 
 
@@ -146,7 +146,7 @@ async def update_item(
 async def _update_following(repo: ScheduleRepository, current: dict[str, Any], data: ScheduleUpdate) -> ScheduleOut:
     """Same change on this day and the following days of the series (the date itself is not moved)."""
     if "date" in data.model_fields_set:
-        raise ValidationFailedError("نقل التاريخ يكون ليوم واحد بس", details=[{"field": "date", "type": "series"}])
+        raise ValidationFailedError("نقل التاريخ يكون ليوم واحد فقط", details=[{"field": "date", "type": "series"}])
     rows = await repo.series_from(current["series_id"], current["date"])
     fields = data.model_fields_set - {"confirm_overlap", "duration_minutes", "start_time", "end_time"}
     values: dict[str, Any] = {f: getattr(data, f) for f in fields}

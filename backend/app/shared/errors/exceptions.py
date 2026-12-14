@@ -71,13 +71,13 @@ class AiRateLimitedError(AppError):
 class AiRejectedError(AppError):
     status_code = 422
     code = "ai_rejected"
-    message = "ما قدرنا نجهّز محتوى مناسباً لهذا الطلب، جرّبي صياغة مختلفة"
+    message = "تعذّر تجهيز محتوى مناسب لهذا الطلب، جرّبي صياغة مختلفة"
 
 
 class AiBusyError(AppError):
     status_code = 503
     code = "ai_busy"
-    message = "خدمة الذكاء عليها ضغط الحين، حاولي بعد دقيقة"
+    message = "خدمة الذكاء تواجه ضغطًا الآن، حاولي بعد دقيقة"
 
 
 class AiBudgetExceededError(AppError):
@@ -85,7 +85,7 @@ class AiBudgetExceededError(AppError):
 
     status_code = 429
     code = "ai_budget_exceeded"
-    message = "رصيد الذكاء الاصطناعي لهالشهر خلص. الحكايات اللي صوتها جاهز تشتغل عادي"
+    message = "انتهى رصيد الذكاء الاصطناعي لهذا الشهر. تعمل الحكايات ذات الصوت الجاهز بشكل طبيعي"
 
 
 class TooManyAttemptsError(AppError):

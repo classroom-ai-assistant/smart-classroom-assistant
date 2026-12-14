@@ -37,7 +37,7 @@ class SavedPageService:
             raise ValidationFailedError(details=details) from exc
         if await missing_assets(self._repo.db, asset_ids(parsed.layouts)):
             raise ValidationFailedError(
-                "فيه صورة في الصفحة غير موجودة في ملفاتك", details=[{"field": "page", "type": "unknown_asset"}]
+                "توجد صورة في الصفحة غير موجودة في ملفاتك", details=[{"field": "page", "type": "unknown_asset"}]
             )
         return parsed.model_dump(mode="json", exclude_none=True)
 

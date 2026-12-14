@@ -77,7 +77,7 @@ async def listen_scene(
         raise NotFoundError("المشهد غير موجود")
     question = found["interaction"]
     if not isinstance(question, dict) or question.get("kind") != "question":
-        raise ValidationFailedError("المشهد ما فيه سؤال", details=[{"field": "interaction", "type": "no_question"}])
+        raise ValidationFailedError("لا يوجد سؤال في المشهد", details=[{"field": "interaction", "type": "no_question"}])
     return await _judge(question, request, db.teacher.id, transcriber, limiter, ledger)
 
 

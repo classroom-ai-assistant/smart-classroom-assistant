@@ -204,7 +204,7 @@ async def narrate_lesson(
     slides = await repo.all(lesson_id) or []
     if not slides:
         raise ValidationFailedError(
-            "أضيفي شرائح للدرس أولاً، بعدين الروبوت يجهّز كلامه", details=[{"field": "slides", "type": "empty"}]
+            "أضيفي شرائح للدرس أولاً، ثم يجهّز الروبوت كلامه", details=[{"field": "slides", "type": "empty"}]
         )
     if len(slides) > MAX_NARRATED_SLIDES:
         raise ValidationFailedError(
